@@ -11,6 +11,7 @@
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
 
 static const char *TAG = "tb_agent";
 
@@ -157,6 +158,9 @@ static void run_chat(void) {
     hc.event_handler = http_evt;
     hc.method = HTTP_METHOD_POST;
     if (strncmp(s_cfg.url, "https://", 8) == 0) hc.crt_bundle_attach = esp_crt_bundle_attach;
+    if (strncmp(s_cfg.url, "https://", 8) == 0) {
+        for (int w = 0; w < 15 && time(NULL) < 1700000000; w++) vTaskDelay(pdMS_TO_TICKS(1000));
+    }
 
     esp_http_client_handle_t cl = esp_http_client_init(&hc);
     if (!cl) { set_err("No se pudo iniciar HTTP"); return; }
@@ -210,6 +214,9 @@ static void run_models(void) {
     hc.timeout_ms = 15000;
     hc.event_handler = http_evt;
     if (strncmp(murl, "https://", 8) == 0) hc.crt_bundle_attach = esp_crt_bundle_attach;
+    if (strncmp(murl, "https://", 8) == 0) {
+        for (int w = 0; w < 15 && time(NULL) < 1700000000; w++) vTaskDelay(pdMS_TO_TICKS(1000));
+    }
     esp_http_client_handle_t cl = esp_http_client_init(&hc);
     if (!cl) { snprintf(s_models_err, sizeof(s_models_err), "No se pudo iniciar HTTP"); s_models_state = AG_ERR; return; }
     char auth[180];

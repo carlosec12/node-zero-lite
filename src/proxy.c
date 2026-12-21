@@ -467,6 +467,9 @@ static void dl_task(void *arg) {
     s_op_err = false;
     copy_cap(s_op_msg, sizeof(s_op_msg), "Descargando lista...");
 
+    // TLS valida certificados con la hora del equipo: esperar a que SNTP sincronice
+    for (int w = 0; w < 30 && time(NULL) < 1700000000; w++) vTaskDelay(pdMS_TO_TICKS(1000));
+
     uint16_t old_count = s_count;
     dl_ctx_t *c = &s_dl_ctx;
     memset(c, 0, sizeof(*c));
@@ -480,38 +483,44 @@ static void dl_task(void *arg) {
     cfg.event_handler = dl_http_event;
     cfg.user_data = c;
     cfg.crt_bundle_attach = esp_crt_bundle_attach;
-    cfg.buffer_size = 2048;
-    cfg.buffer_size_tx = 1024;
 
-    esp_http_client_handle_t cl = esp_http_client_init(&cfg);
-    if (!cl) {
+    esp_http_client_handle_t cl = NULL;
+    esp_err_t err = ESP_FAIL;
+    int status = 0;
+    // Reintentos: el handshake TLS puede fallar de forma intermitente por memoria
+    for (int att = 0; att < 3; att++) {
+        s_count = old_count;
+        c->len = 0;
+        c->added = 0;
+        c->overflow = false;
+        cl = esp_http_client_init(&cfg);
+        if (!cl) break;
+        err = esp_http_client_perform(cl);
+        status = esp_http_client_get_status_code(cl);
+        esp_http_client_cleanup(cl);
+        if (err == ESP_OK && status >= 200 && status < 300) break;
+        ESP_LOGW(TAG, "descarga intento %d: HTTP %d (%s)", att + 1, status, esp_err_to_name(err));
+        vTaskDelay(pdMS_TO_TICKS(800));
+    }
+    if (err != ESP_OK || status < 200 || status >= 300) {
         s_count = old_count;
         s_op_err = true;
-        copy_cap(s_op_msg, sizeof(s_op_msg), "No se pudo iniciar HTTP");
+        snprintf(s_op_msg, sizeof(s_op_msg), "Error HTTP %d (%s)", status, esp_err_to_name(err));
     } else {
-        esp_err_t err = esp_http_client_perform(cl);
-        int status = esp_http_client_get_status_code(cl);
-        esp_http_client_cleanup(cl);
         // Procesar última línea pendiente
         if (c->len) {
             c->line[c->len] = '\n';
             c->len++;
             dl_feed(c, "\n", 1);
         }
-        if (err != ESP_OK || status < 200 || status >= 300) {
-            s_count = old_count;
-            s_op_err = true;
-            snprintf(s_op_msg, sizeof(s_op_msg), "Error HTTP %d (%s)", status, esp_err_to_name(err));
-        } else {
-            compact_and_sort();
-            s_op_added = (s_count > old_count) ? (s_count - old_count) : 0;
-            if (s_count > TB_PROXY_MAX) s_count = TB_PROXY_MAX;
-            save_file();
-            s_flags_dirty = false;
-            snprintf(s_op_msg, sizeof(s_op_msg), "Lista: %u proxies (+%u nuevos)%s",
-                     (unsigned)s_count, (unsigned)s_op_added, c->overflow ? " (tope alcanzado)" : "");
-            ESP_LOGW(TAG, "%s", s_op_msg);
-        }
+        compact_and_sort();
+        s_op_added = (s_count > old_count) ? (s_count - old_count) : 0;
+        if (s_count > TB_PROXY_MAX) s_count = TB_PROXY_MAX;
+        save_file();
+        s_flags_dirty = false;
+        snprintf(s_op_msg, sizeof(s_op_msg), "Lista: %u proxies (+%u nuevos)%s",
+                 (unsigned)s_count, (unsigned)s_op_added, c->overflow ? " (tope alcanzado)" : "");
+        ESP_LOGW(TAG, "%s", s_op_msg);
     }
     s_op = 0;
     s_busy = false;
@@ -1024,7 +1033,7 @@ static void selftest_task(void *arg) {
 static bool start_op(TaskFunction_t fn, uint32_t stack) {
     if (s_busy || !s_task_ready) return false;
     s_busy = true;
-    if (xTaskCreate(fn, "tb_pxop", stack, NULL, 3, NULL) != pdPASS) {
+    if (xTaskCreate(fn, "tb_pxop", stack, NULL, 1, NULL) != pdPASS) {
         s_busy = false;
         return false;
     }
@@ -1039,7 +1048,7 @@ bool tb_proxy_download_start(const char *url, const char *cc) {
     if (s_busy) return false;
     copy_cap(s_dl_url, sizeof(s_dl_url), tmp);
     cc_norm(cc, s_dl_cc);
-    if (!start_op(dl_task, 10240)) {
+    if (!start_op(dl_task, 6144)) {
         copy_cap(s_op_msg, sizeof(s_op_msg), "ocupado");
         return false;
     }

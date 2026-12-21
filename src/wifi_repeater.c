@@ -131,6 +131,13 @@ void tb_wifi_set_session_min(uint16_t minutes) {
     s_session_min = minutes;
 }
 
+// Desconexión pedida por el usuario: se corta la STA y se vacía el SSID activo
+// para que el gestor de eventos no vuelva a reconectar automáticamente.
+void tb_wifi_disconnect_sta(void) {
+    s_status.connected_ssid[0] = '\0';
+    esp_wifi_disconnect();
+}
+
 static volatile bool s_open_auto = false;
 
 void tb_wifi_set_open_auto(bool on) { s_open_auto = on; }

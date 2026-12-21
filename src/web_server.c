@@ -544,6 +544,12 @@ static esp_err_t profile_act_handler(httpd_req_t *req) {
     tb_form_get_field(body, "idx", idx_s, sizeof(idx_s));
     int idx = atoi(idx_s);
 
+    if (strcmp(act, "off") == 0) {
+        tb_wifi_disconnect_sta();
+        httpd_resp_set_type(req, "application/json");
+        return httpd_resp_sendstr(req, "{\"ok\":true}");
+    }
+
     if (idx >= 0 && idx < TB_MAX_WIFI_PROFILES && s_cfg->profiles[idx].used) {
         if (strcmp(act, "use") == 0) {
             s_cfg->active_profile = (uint8_t)idx;

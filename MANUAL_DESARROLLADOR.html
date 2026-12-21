@@ -189,7 +189,7 @@ blanca, términos legales, códigos de acceso (vouchers), horario comercial, blo
 <table>
   <tr><th>Recurso</th><th>Uso</th><th>Límite</th></tr>
   <tr><td>RAM estática interna</td><td>≈ 147 568 bytes (45,0 %)</td><td>327 680 bytes</td></tr>
-  <tr><td>App (ranura OTA)</td><td>≈ 1 140 671 bytes (35,9 %)</td><td>3 145 728 bytes (3 MB)</td></tr>
+  <tr><td>App (ranura OTA)</td><td>≈ 1 141 507 bytes (35,9 %)</td><td>3 145 728 bytes (3 MB)</td></tr>
   <tr><td>Rutas HTTP registradas</td><td>61 (54 de API/panel/recursos + 7 de detección de portal cautivo) + catch-all 404</td><td>64 slots (<code>max_uri_handlers</code>)</td></tr>
   <tr><td>Particiones de datos</td><td>NVS 64 KB + <code>storage</code> SPIFFS ≈ 9,9 MB</td><td>—</td></tr>
   <tr><td>Salidas DNS de fábrica</td><td>192.168.4.1 (AP)</td><td>IP STA la asigna la red superior</td></tr>
@@ -507,7 +507,7 @@ Los buffers de respuesta de los handlers son <code>static</code> (un solo hilo d
   <tr><td><code>GET /api/status</code></td><td><span class="tag adm">admin</span></td><td>Estado completo (§ abajo).</td></tr>
   <tr><td><code>GET /api/scan</code></td><td><span class="tag adm">admin</span></td><td>Redes visibles: <code>[{s, r, c, o}]</code> (SSID, RSSI, canal, abierta).</td></tr>
   <tr><td><code>GET /api/profiles</code></td><td><span class="tag adm">admin</span></td><td>Perfiles guardados: <code>[{i, s, a}]</code>.</td></tr>
-  <tr><td><code>POST /api/profile_act</code></td><td><span class="tag adm">admin</span></td><td><code>act=use|del&amp;idx=N</code>: activa o borra un perfil.</td></tr>
+  <tr><td><code>POST /api/profile_act</code></td><td><span class="tag adm">admin</span></td><td><code>act=use|del&amp;idx=N</code>: activa o borra un perfil; <code>act=off</code>: desconecta la red superior (no se reconecta sola hasta pedirlo).</td></tr>
   <tr><td><code>GET /api/clients</code></td><td><span class="tag adm">admin</span></td><td>Clientes del AP: <code>[{m, r}]</code> (MAC, RSSI).</td></tr>
   <tr><td><code>POST /api/kick</code></td><td><span class="tag adm">admin</span></td><td><code>mac=AA:BB:…</code>: expulsa a un cliente.</td></tr>
   <tr><td><code>POST /api/kick_all</code></td><td><span class="tag adm">admin</span></td><td>Expulsa a todos los clientes: <code>{ok, kicked}</code>.</td></tr>
@@ -620,11 +620,11 @@ el nivel simple en <code>nz_mode</code> y si el asistente ya se mostró en <code
 <table>
   <tr><th>Pestaña</th><th>Contenido principal</th></tr>
   <tr><td><b>Inicio</b> (<code>t0</code>)</td><td>Tarjeta grande de estado (Internet conectado / conectado sin Internet / sin conexión) con leyenda de colores del LED, accesos rápidos a Wi-Fi, Portal, Vitrina y Proxy, 6 KPIs (red, IP, NAPT, dispositivos/canal, ingresos/bloqueos, horario), línea de estado del proxy de salida (modo, índice activo, país y latencia), 6 contadores diarios (<code>/api/stats</code>), clientes conectados con expulsar, expulsar todos, sonda de Internet, reinicio.</td></tr>
-  <tr><td><b>Repetidor</b> (<code>t1</code>)</td><td>Escaneo de redes, SSID/clave, DNS con presets, MAC efectiva con origen + entrada normalizada + «MAC aleatoria»/«Clonar router»/«Restaurar fábrica», perfiles guardados con usar/editar/borrar, e interruptor persistente «Redes abiertas».</td></tr>
+  <tr><td><b>Repetidor</b> (<code>t1</code>)</td><td>Escaneo de redes, SSID/clave, DNS con presets, MAC efectiva con origen + entrada normalizada + «MAC aleatoria»/«Clonar router»/«Restaurar fábrica», perfiles guardados con <b>Conectar/Desconectar</b> (según si está activo), editar y borrar, e interruptor persistente «Redes abiertas».</td></tr>
   <tr><td><b>Portal</b> (<code>t2</code>)</td><td>Todo lo del portal cautivo, la marca, adblock, canal AP, <b>red del AP con o sin clave</b> (al abrirla se guarda la clave y se restaura al cerrarla), vouchers en lote, lista de códigos, hoja imprimible 58/80 mm, cartel QR imprimible, borrar códigos, cobro con PagoMóvil (los campos se ocultan si está desactivado) y <b>accesos recientes al portal</b> (últimos 20 con IP, método, código y fecha; actualizar/borrar).</td></tr>
   <tr><td><b>Vitrina</b> (<code>t3</code>, <code>.tabadv</code>)</td><td>Logo del portal (subida redimensionada en canvas, vista previa, borrar), botones WhatsApp/Instagram/web, interruptor «Clientes interesados» (<code>leads_on</code>), lista de leads con enlace directo a WhatsApp, descarga CSV, borrar leads.</td></tr>
   <tr><td><b>Proxy</b> (<code>t4</code>, <code>.tabadv</code>)</td><td>Estado en vivo (guardados, vivos, modo, activo, servidor local, PAC), fuentes públicas (TheSpeedX, monosans, proxifly HTTP/SOCKS5), URL personalizada, descargar, probar lote de 24, autoprueba, vaciar, modo 0/1/2, lista paginada de 12 con Probar/Usar y filtro «solo verificados». <b>Apagado por defecto.</b></td></tr>
-  <tr><td><b>Avanzado</b> (<code>t5</code>, <code>.tabadv</code>)</td><td>Modo de operación (incluye «Extensor de LAN»), límite de banda, aislamiento LAN, Cloudflare (URL/token/intervalo), clave admin, nombre del sitio, horario y zona, backup/restore, OTA, claves de provisión, restablecimiento de fábrica.</td></tr>
+  <tr><td><b>Avanzado</b> (<code>t5</code>, <code>.tabadv</code>)</td><td>Modo de operación (incluye «Extensor de LAN»), límite de banda, aislamiento LAN, Cloudflare (URL/token/intervalo), clave admin, nombre del sitio, horario y zona, backup/restore, OTA de firmware (manual + automática desde GitHub), <b>descarga de la APK actualizada desde GitHub</b>, claves de provisión, restablecimiento de fábrica.</td></tr>
 </table>
 <ul>
   <li><b>Asistente</b> (botón 🧭, 3 pasos: Negocio → Wi-Fi → Contacto) con 5 plantillas (Barbería, Cafetería, Restaurante, Consultorio, Tienda): rellena marca, AP, red superior, botones y <code>leads_on</code>, y guarda en <code>/api/save</code>. Se abre solo la primera vez si <code>site</code> está vacío y no existe <code>localStorage.nz_wiz</code>.</li>
@@ -1183,7 +1183,7 @@ Los proxies gratuitos son de terceros, pueden fallar o inspeccionar tráfico HTT
 </ul>
 <h3>Descarga (<code>POST /api/proxy_download</code>, campo <code>url</code>)</h3>
 <ul>
-  <li>Tarea <code>tb_pxop</code> con pila 10 KB; <code>esp_http_client</code> con HTTPS y <code>crt_bundle</code>, buffer de 2048 B, timeout 15 s.</li>
+  <li>Tarea <code>tb_pxop</code> con pila 6 KB y prioridad 1 (la misma configuración que la comprobación OTA: con buffers por defecto el TLS entra sin agotar memoria), <code>esp_http_client</code> con HTTPS y <code>crt_bundle</code>, timeout 15 s. Si el reloj aún no sincronizó, espera hasta 30 s antes de abrir TLS (los certificados se validan con la hora) y reintenta la descarga hasta 3 veces.</li>
   <li>Parser tolerante: <code>ip:puerto</code>, <code>ip,puerto</code>, con prefijos <code>http://</code>, <code>https://</code>, <code>socks5://</code>, <code>socks5h://</code> (SOCKS5), ignora <code>socks4</code>, líneas <code>#</code>, varios proxies por línea y credenciales <code>user:pass@</code>.</li>
   <li>Al terminar: ordena, deduplica (<code>compact_and_sort</code>), conserva el estado vivo si había duplicado, guarda y publica el mensaje «Lista: N proxies (+M nuevos)». Si la descarga falla, restaura el conteo anterior.</li>
   <li>El panel ofrece fuentes públicas en un selector (TheSpeedX HTTP/SOCKS5, monosans HTTP/SOCKS5, proxifly) y un campo para pegar cualquier URL.</li>
