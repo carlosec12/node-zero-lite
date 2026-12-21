@@ -34,6 +34,12 @@ int  tb_leads_json(char *out, size_t cap, int max_items);
 bool tb_leads_get(int idx, uint32_t *ts, char *name, size_t name_cap, char *phone, size_t phone_cap);
 void tb_leads_clear(void);
 
+// ---- Registro de accesos al portal (/storage/access.bin, anillo de 64) ----
+#define TB_ACCESS_MAX 64
+void tb_access_add(uint32_t ip, uint8_t method, const char *code); // 0 clave, 1 voucher, 2 libre
+int  tb_access_json(char *out, size_t cap, int max_items);
+void tb_access_clear(void);
+
 #ifdef __cplusplus
 }
 #endif

@@ -249,3 +249,75 @@ bool tb_leads_get(int idx, uint32_t *ts, char *name, size_t name_cap, char *phon
     fclose(fp);
     return ok;
 }
+
+// ---------------- Registro de accesos al portal ----------------
+#define ACCESS_PATH "/storage/access.bin"
+
+typedef struct {
+    uint32_t ts;
+    uint32_t ip;
+    uint8_t  method;  // 0 clave, 1 voucher, 2 libre
+    char     code[9];
+} tb_access_rec_t;
+
+static tb_access_rec_t s_acc[TB_ACCESS_MAX];
+
+static int access_load(void) {
+    FILE *fp = fopen(ACCESS_PATH, "rb");
+    if (!fp) return 0;
+    uint32_t cnt = 0;
+    if (fread(&cnt, sizeof(cnt), 1, fp) != 1 || cnt > TB_ACCESS_MAX) cnt = 0;
+    if (cnt) (void)fread(s_acc, sizeof(tb_access_rec_t), cnt, fp);
+    fclose(fp);
+    return (int)cnt;
+}
+
+static void access_save(int cnt) {
+    FILE *fp = fopen(ACCESS_PATH, "wb");
+    if (!fp) return;
+    uint32_t c = (uint32_t)cnt;
+    fwrite(&c, sizeof(c), 1, fp);
+    if (cnt) fwrite(s_acc, sizeof(tb_access_rec_t), (size_t)cnt, fp);
+    fclose(fp);
+}
+
+void tb_access_add(uint32_t ip, uint8_t method, const char *code) {
+    int cnt = access_load();
+    if (cnt >= TB_ACCESS_MAX) {
+        memmove(&s_acc[0], &s_acc[1], sizeof(tb_access_rec_t) * (TB_ACCESS_MAX - 1));
+        cnt = TB_ACCESS_MAX - 1;
+    }
+    tb_access_rec_t *r = &s_acc[cnt];
+    memset(r, 0, sizeof(*r));
+    time_t now = time(NULL);
+    r->ts = (now > 1700000000) ? (uint32_t)now : 0; // 0 = reloj sin sincronizar
+    r->ip = ip;
+    r->method = method;
+    if (code) snprintf(r->code, sizeof(r->code), "%s", code);
+    access_save(cnt + 1);
+}
+
+int tb_access_json(char *out, size_t cap, int max_items) {
+    if (!out || cap < 8) return 0;
+    int cnt = access_load();
+    if (max_items > cnt) max_items = cnt;
+    size_t pos = 0;
+    out[pos++] = '[';
+    for (int i = 0; i < max_items; i++) {
+        const tb_access_rec_t *r = &s_acc[cnt - 1 - i]; // más reciente primero
+        char ip[16];
+        snprintf(ip, sizeof(ip), "%u.%u.%u.%u", (unsigned)(r->ip & 255), (unsigned)((r->ip >> 8) & 255),
+                 (unsigned)((r->ip >> 16) & 255), (unsigned)((r->ip >> 24) & 255));
+        char code_e[40];
+        tb_json_escape(r->code, code_e, sizeof(code_e));
+        int w = snprintf(out + pos, cap - pos, "%s{\"t\":%u,\"ip\":\"%s\",\"m\":%u,\"c\":\"%s\"}",
+                         i ? "," : "", (unsigned)r->ts, ip, (unsigned)r->method, code_e);
+        if (w <= 0 || pos + (size_t)w >= cap - 2) break;
+        pos += (size_t)w;
+    }
+    out[pos++] = ']';
+    out[pos] = '\0';
+    return (int)pos;
+}
+
+void tb_access_clear(void) { remove(ACCESS_PATH); }

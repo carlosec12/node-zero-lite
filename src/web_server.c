@@ -390,6 +390,8 @@ static esp_err_t portal_auth_handler(httpd_req_t *req) {
             tb_wifi_start_ip_session(ip);
         }
         tb_stats_add_login();
+        uint8_t method = voucher ? 1 : ((s_cfg && s_cfg->portal_pass[0]) ? 0 : 2);
+        tb_access_add(ip, method, voucher ? code : "");
     } else {
         guard_fail(s_portal_guard, ip);
     }
@@ -1031,6 +1033,21 @@ static esp_err_t agent_models_status_handler(httpd_req_t *req) {
     return httpd_resp_send(req, buf, clamp_len(n, sizeof(buf)));
 }
 
+static esp_err_t access_handler(httpd_req_t *req) {
+    if (!check_admin_auth(req)) return ESP_OK;
+    static char buf[2200];
+    int n = tb_access_json(buf, sizeof(buf), 20);
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_send(req, buf, clamp_len(n, sizeof(buf)));
+}
+
+static esp_err_t access_del_handler(httpd_req_t *req) {
+    if (!check_admin_auth(req)) return ESP_OK;
+    tb_access_clear();
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, "{\"ok\":true}");
+}
+
 static esp_err_t stats_handler(httpd_req_t *req) {
     if (!check_admin_auth(req)) return ESP_OK;
     tb_stats_t st;
@@ -1567,6 +1584,8 @@ esp_err_t tb_web_server_start(tb_config_t *cfg) {
     { .uri = "/api/agent_status",     .method = HTTP_GET,  .handler = agent_status_handler },
     { .uri = "/api/agent_models",     .method = HTTP_POST, .handler = agent_models_handler },
     { .uri = "/api/agent_models_status", .method = HTTP_GET, .handler = agent_models_status_handler },
+    { .uri = "/api/access",           .method = HTTP_GET,  .handler = access_handler },
+    { .uri = "/api/access_del",       .method = HTTP_POST, .handler = access_del_handler },
         { .uri = "/api/logo",             .method = HTTP_POST, .handler = logo_post_handler },
         { .uri = "/api/logo_del",         .method = HTTP_POST, .handler = logo_del_handler },
         { .uri = "/logo.img",             .method = HTTP_GET,  .handler = logo_get_handler },

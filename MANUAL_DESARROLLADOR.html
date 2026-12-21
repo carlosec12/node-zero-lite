@@ -144,7 +144,7 @@ Checklist obligatoria en <a href="#s21" style="color:var(--amber)">§21</a>. Si 
     <span class="badge on">Flash 16 MB · OTA doble ranura</span>
     <span class="badge on">Firmware 1.2.0</span>
     <span class="badge">-Os · sin malloc dinámico</span>
-    <span class="badge">RAM ≈ 43,7 % · Flash ≈ 35,9 %</span>
+    <span class="badge">RAM ≈ 44,8 % · Flash ≈ 35,9 %</span>
   </div>
 </header>
 
@@ -188,9 +188,9 @@ blanca, términos legales, códigos de acceso (vouchers), horario comercial, blo
 <h3>Especificaciones actuales del build</h3>
 <table>
   <tr><th>Recurso</th><th>Uso</th><th>Límite</th></tr>
-  <tr><td>RAM estática interna</td><td>≈ 143 312 bytes (43,7 %)</td><td>327 680 bytes</td></tr>
-  <tr><td>App (ranura OTA)</td><td>≈ 1 133 899 bytes (35,9 %)</td><td>3 145 728 bytes (3 MB)</td></tr>
-  <tr><td>Rutas HTTP registradas</td><td>57 (50 de API/panel/recursos + 7 de detección de portal cautivo) + catch-all 404</td><td>64 slots (<code>max_uri_handlers</code>)</td></tr>
+  <tr><td>RAM estática interna</td><td>≈ 146 784 bytes (44,8 %)</td><td>327 680 bytes</td></tr>
+  <tr><td>App (ranura OTA)</td><td>≈ 1 135 727 bytes (35,9 %)</td><td>3 145 728 bytes (3 MB)</td></tr>
+  <tr><td>Rutas HTTP registradas</td><td>59 (52 de API/panel/recursos + 7 de detección de portal cautivo) + catch-all 404</td><td>64 slots (<code>max_uri_handlers</code>)</td></tr>
   <tr><td>Particiones de datos</td><td>NVS 64 KB + <code>storage</code> SPIFFS ≈ 9,9 MB</td><td>—</td></tr>
   <tr><td>Salidas DNS de fábrica</td><td>192.168.4.1 (AP)</td><td>IP STA la asigna la red superior</td></tr>
 </table>
@@ -429,6 +429,13 @@ Así el sistema operativo del cliente entiende que está detrás de un portal ca
   <li><code>open_h == close_h</code> significa 24 h; <code>open_h &gt; close_h</code> soporta horario nocturno (p. ej. 20 → 3).</li>
 </ul>
 
+<h3>Registro de accesos</h3>
+<ul>
+  <li>Cada autorización correcta del portal se guarda en <code>/storage/access.bin</code> (hasta 64; al llenarse se descarta la más antigua) con IP, método (clave, voucher o libre), código usado y fecha.</li>
+  <li>Si el reloj SNTP aún no está sincronizado, la fecha se guarda como 0 y el panel la muestra como «-» (nunca una hora falsa).</li>
+  <li>Se consulta y se borra desde el panel (Portal → Accesos recientes) o con <code>GET /api/access</code> y <code>POST /api/access_del</code>.</li>
+</ul>
+
 <h3>Vouchers</h3>
 <ul>
   <li>Hasta <b>128</b> códigos (<code>TB_MAX_VOUCHERS</code>); cada uno de 8 caracteres del alfabeto sin ambigüedades <code>ABCDEFGHJKLMNPQRSTUVWXYZ23456789</code>, generados con <code>esp_random()</code>.</li>
@@ -509,6 +516,8 @@ Los buffers de respuesta de los handlers son <code>static</code> (un solo hilo d
   <tr><td><code>POST /api/voucher_del</code></td><td><span class="tag adm">admin</span></td><td><code>idx=N</code>.</td></tr>
   <tr><td><code>POST /api/vouchers_clear</code></td><td><span class="tag adm">admin</span></td><td>Borra todos los códigos.</td></tr>
   <tr><td><code>GET /api/stats</code></td><td><span class="tag adm">admin</span></td><td>Contadores diarios + acumulados: <code>{day,logins,vouchers,dns,fw,leads,unauth,lan,iso,bw,auth_now,blocked_now,leads_n}</code>.</td></tr>
+  <tr><td><code>GET /api/access</code></td><td><span class="tag adm">admin</span></td><td>Últimos 20 accesos al portal: <code>[{t,ip,m,c}]</code> (fecha, IP, método 0 clave / 1 voucher / 2 libre, código).</td></tr>
+  <tr><td><code>POST /api/access_del</code></td><td><span class="tag adm">admin</span></td><td>Borra el registro de accesos del portal.</td></tr>
   <tr><td><code>POST /api/led_test</code></td><td><span class="tag adm">admin</span></td><td>Diagnóstico del LED RGB: <code>r,g,b</code> 0–255, <code>t</code> segundos (1–60) y <code>bl=1</code> para parpadear; fuerza el color y vuelve solo al estado normal.</td></tr>
   <tr><td><code>GET /api/agent</code></td><td><span class="tag adm">admin</span></td><td>Configuración del agente: <code>{on, url, model, key_set, max_tokens}</code> (la clave nunca se devuelve).</td></tr>
   <tr><td><code>POST /api/agent_save</code></td><td><span class="tag adm">admin</span></td><td><code>on</code>, <code>url</code>, <code>model</code>, <code>key</code> (vacío = conservar), <code>max_tokens</code> 32–1024, <code>clear_key=1</code>.</td></tr>
@@ -600,7 +609,7 @@ el nivel simple en <code>nz_mode</code> y si el asistente ya se mostró en <code
   <tr><th>Pestaña</th><th>Contenido principal</th></tr>
   <tr><td><b>Inicio</b> (<code>t0</code>)</td><td>Tarjeta grande de estado (Internet conectado / conectado sin Internet / sin conexión) con leyenda de colores del LED, accesos rápidos a Wi-Fi, Portal, Vitrina y Proxy, 6 KPIs (red, IP, NAPT, dispositivos/canal, ingresos/bloqueos, horario), línea de estado del proxy de salida (modo, índice activo, país y latencia), 6 contadores diarios (<code>/api/stats</code>), clientes conectados con expulsar, expulsar todos, sonda de Internet, reinicio.</td></tr>
   <tr><td><b>Repetidor</b> (<code>t1</code>)</td><td>Escaneo de redes, SSID/clave, DNS con presets, MAC efectiva con origen + entrada normalizada + «MAC aleatoria»/«Clonar router»/«Restaurar fábrica», perfiles guardados con usar/editar/borrar, e interruptor persistente «Redes abiertas».</td></tr>
-  <tr><td><b>Portal</b> (<code>t2</code>)</td><td>Captive, SSID/clave del AP, máximo de clientes, oculta, TX, sesión, URL/clave del portal, marca (nombre, mensaje, términos, título, emoji, color), adblock, canal AP, vouchers en lote (cantidad + duración), lista de códigos, hoja imprimible 58/80 mm, cartel QR imprimible, borrar códigos.</td></tr>
+  <tr><td><b>Portal</b> (<code>t2</code>)</td><td>Todo lo del portal cautivo, la marca, adblock, canal AP, vouchers en lote, lista de códigos, hoja imprimible 58/80 mm, cartel QR imprimible, borrar códigos y <b>accesos recientes al portal</b> (últimos 20 con IP, método, código y fecha; actualizar/borrar).</td></tr>
   <tr><td><b>Vitrina</b> (<code>t3</code>, <code>.tabadv</code>)</td><td>Logo del portal (subida redimensionada en canvas, vista previa, borrar), botones WhatsApp/Instagram/web, interruptor «Clientes interesados» (<code>leads_on</code>), lista de leads con enlace directo a WhatsApp, descarga CSV, borrar leads.</td></tr>
   <tr><td><b>Proxy</b> (<code>t4</code>, <code>.tabadv</code>)</td><td>Estado en vivo (guardados, vivos, modo, activo, servidor local, PAC), fuentes públicas (TheSpeedX, monosans, proxifly HTTP/SOCKS5), URL personalizada, descargar, probar lote de 24, autoprueba, vaciar, modo 0/1/2, lista paginada de 12 con Probar/Usar y filtro «solo verificados». <b>Apagado por defecto.</b></td></tr>
   <tr><td><b>Avanzado</b> (<code>t5</code>, <code>.tabadv</code>)</td><td>Modo de operación (incluye «Extensor de LAN»), límite de banda, aislamiento LAN, Cloudflare (URL/token/intervalo), clave admin, nombre del sitio, horario y zona, backup/restore, OTA, claves de provisión, restablecimiento de fábrica.</td></tr>
@@ -908,7 +917,7 @@ barata para detectar llaves o comillas desbalanceadas antes de una compilación 
   <tr><td><code>tb_pxop</code> (bajo demanda)</td><td>10240 B descarga / 4096 B prueba y autoprueba</td><td>3</td><td>Se crea y se destruye al terminar cada operación; una sola a la vez.</td></tr>
   <tr><td><code>tb_agent</code></td><td>8192 B</td><td>2</td><td>Chat con el LLM remoto (TLS); una consulta a la vez, buffers estáticos de ~6 KB.</td></tr>
 </table>
-<div class="note"><b>Buffers estáticos añadidos en v1.1:</b> <code>s_list</code> del proxy (512 × 16 B = 8 KB), buffers de respuesta de leads/vouchers/proxy (≈ 8–12 KB) y la lista de tareas anteriores. La subida del logo se hace por trozos de 1 KB (sin buffer de 24 KB). La RAM estática quedó en 43,7 % (143 312 B) con ≈ 90 KB de heap libres al arrancar. Si el enlazador se queda sin RAM interna, el primer candidato a mover a PSRAM (<code>EXT_RAM_BSS_ATTR</code>) es <code>s_list</code> (requiere habilitar PSRAM en sdkconfig).</div>
+<div class="note"><b>Buffers estáticos añadidos en v1.1:</b> <code>s_list</code> del proxy (512 × 16 B = 8 KB), buffers de respuesta de leads/vouchers/proxy (≈ 8–12 KB) y la lista de tareas anteriores. La subida del logo se hace por trozos de 1 KB (sin buffer de 24 KB). La RAM estática quedó en 44,8 % (146 784 B) con ≈ 90 KB de heap libres al arrancar. Si el enlazador se queda sin RAM interna, el primer candidato a mover a PSRAM (<code>EXT_RAM_BSS_ATTR</code>) es <code>s_list</code> (requiere habilitar PSRAM en sdkconfig).</div>
 
 <h3>Reglas de oro para mantenerlo liviano</h3>
 <ol>
@@ -920,7 +929,7 @@ barata para detectar llaves o comillas desbalanceadas antes de una compilación 
   <li>Mide siempre con el resumen de <code>pio run</code> (RAM estática / tamaño de app).</li>
   <li>Al añadir rutas, sube <code>max_uri_handlers</code> y verifica el log: <i>«no slots left for registering handler»</i>.</li>
 </ol>
-<div class="ok">Estado actual (v1.2.0): <b>RAM 43,7 %</b> (143 312 / 327 680 B) y <b>app 35,9 %</b> de la ranura de 3 MB (1 130 239 B). Heap al arrancar: 74 644 B.</div>
+<div class="ok">Estado actual (v1.2.0): <b>RAM 44,8 %</b> (146 784 / 327 680 B) y <b>app 35,9 %</b> de la ranura de 3 MB (1 130 239 B). Heap al arrancar: 70 736 B.</div>
 </section>
 
 <!-- ============================================================ -->
@@ -1087,6 +1096,7 @@ funcionando pero avisa por log de que proxies, leads, estadísticas y logo no pe
   <tr><td><code>/storage/logo.img</code></td><td>PNG o JPEG (12 B…24 KB)</td><td>Portal (<code>/logo.img</code>) y panel (Vitrina). Subida por <code>POST /api/logo</code>.</td></tr>
   <tr><td><code>/storage/leads.bin</code></td><td><code>uint32 count</code> + hasta 2000 × <code>{uint32 ts, char name[24], char phone[20]}</code></td><td><code>stats.c</code>: <code>tb_leads_append/json/get/count/clear</code>.</td></tr>
   <tr><td><code>/storage/stats.bin</code></td><td>cabecera mágica <code>NZST</code> + <code>tb_stats_t</code></td><td><code>stats.c</code>: contadores diarios.</td></tr>
+  <tr><td><code>/storage/access.bin</code></td><td><code>uint32 count</code> + hasta 64 × <code>{uint32 ts, uint32 ip, uint8 method, char code[9]}</code></td><td><code>stats.c</code>: registro de accesos al portal (anillo con los más antiguos fuera).</td></tr>
   <tr><td><code>/storage/proxies.bin</code></td><td>cabecera mágica <code>NZPX</code> + hasta 512 × <code>tb_proxy_rec_t</code> (16 B con alineación)</td><td><code>proxy.c</code> (§27).</td></tr>
 </table>
 <h3>Contadores diarios (<code>tb_stats_t</code>)</h3>
