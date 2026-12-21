@@ -13,6 +13,7 @@
 #include "firewall.h"
 #include "led_btn.h"
 #include "agent.h"
+#include "pago.h"
 #include "esp_http_server.h"
 #include "esp_system.h"
 #include "esp_timer.h"
@@ -1033,6 +1034,35 @@ static esp_err_t agent_models_status_handler(httpd_req_t *req) {
     return httpd_resp_send(req, buf, clamp_len(n, sizeof(buf)));
 }
 
+// ---- Cobro por PagoMóvil (solo muestra datos; el comprobante va por WhatsApp) ----
+static esp_err_t pago_handler(httpd_req_t *req) {
+    tb_pago_t p;
+    tb_pago_load(&p);
+    static char buf[420];
+    int n = tb_pago_json(&p, buf, sizeof(buf));
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_send(req, buf, clamp_len(n, sizeof(buf)));
+}
+
+static esp_err_t pago_save_handler(httpd_req_t *req) {
+    if (!check_admin_auth(req)) return ESP_OK;
+    char body[512];
+    int rlen = httpd_req_recv(req, body, sizeof(body) - 1);
+    if (rlen <= 0) return httpd_resp_send_500(req);
+    body[rlen] = '\0';
+    tb_pago_t p;
+    tb_pago_load(&p);
+    char tmp[64];
+    if (tb_form_get_field(body, "on", tmp, sizeof(tmp))) p.on = (uint8_t)(atoi(tmp) ? 1 : 0);
+    if (tb_form_get_field(body, "phone", tmp, sizeof(tmp))) tb_str_copy(p.phone, sizeof(p.phone), tmp);
+    if (tb_form_get_field(body, "id", tmp, sizeof(tmp))) tb_str_copy(p.id, sizeof(p.id), tmp);
+    if (tb_form_get_field(body, "bank", tmp, sizeof(tmp))) tb_str_copy(p.bank, sizeof(p.bank), tmp);
+    if (tb_form_get_field(body, "amount", tmp, sizeof(tmp))) tb_str_copy(p.amount, sizeof(p.amount), tmp);
+    if (!tb_pago_save(&p)) return save_error(req, "NVS");
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, "{\"ok\":true}");
+}
+
 static esp_err_t access_handler(httpd_req_t *req) {
     if (!check_admin_auth(req)) return ESP_OK;
     static char buf[2200];
@@ -1586,6 +1616,8 @@ esp_err_t tb_web_server_start(tb_config_t *cfg) {
     { .uri = "/api/agent_models_status", .method = HTTP_GET, .handler = agent_models_status_handler },
     { .uri = "/api/access",           .method = HTTP_GET,  .handler = access_handler },
     { .uri = "/api/access_del",       .method = HTTP_POST, .handler = access_del_handler },
+    { .uri = "/api/pago",             .method = HTTP_GET,  .handler = pago_handler },
+    { .uri = "/api/pago_save",        .method = HTTP_POST, .handler = pago_save_handler },
         { .uri = "/api/logo",             .method = HTTP_POST, .handler = logo_post_handler },
         { .uri = "/api/logo_del",         .method = HTTP_POST, .handler = logo_del_handler },
         { .uri = "/logo.img",             .method = HTTP_GET,  .handler = logo_get_handler },

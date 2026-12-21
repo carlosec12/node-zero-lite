@@ -144,7 +144,7 @@ Checklist obligatoria en <a href="#s21" style="color:var(--amber)">§21</a>. Si 
     <span class="badge on">Flash 16 MB · OTA doble ranura</span>
     <span class="badge on">Firmware 1.2.0</span>
     <span class="badge">-Os · sin malloc dinámico</span>
-    <span class="badge">RAM ≈ 44,8 % · Flash ≈ 35,9 %</span>
+    <span class="badge">RAM ≈ 45,0 % · Flash ≈ 35,9 %</span>
   </div>
 </header>
 
@@ -188,9 +188,9 @@ blanca, términos legales, códigos de acceso (vouchers), horario comercial, blo
 <h3>Especificaciones actuales del build</h3>
 <table>
   <tr><th>Recurso</th><th>Uso</th><th>Límite</th></tr>
-  <tr><td>RAM estática interna</td><td>≈ 146 784 bytes (44,8 %)</td><td>327 680 bytes</td></tr>
-  <tr><td>App (ranura OTA)</td><td>≈ 1 135 727 bytes (35,9 %)</td><td>3 145 728 bytes (3 MB)</td></tr>
-  <tr><td>Rutas HTTP registradas</td><td>59 (52 de API/panel/recursos + 7 de detección de portal cautivo) + catch-all 404</td><td>64 slots (<code>max_uri_handlers</code>)</td></tr>
+  <tr><td>RAM estática interna</td><td>≈ 147 568 bytes (45,0 %)</td><td>327 680 bytes</td></tr>
+  <tr><td>App (ranura OTA)</td><td>≈ 1 139 811 bytes (35,9 %)</td><td>3 145 728 bytes (3 MB)</td></tr>
+  <tr><td>Rutas HTTP registradas</td><td>61 (54 de API/panel/recursos + 7 de detección de portal cautivo) + catch-all 404</td><td>64 slots (<code>max_uri_handlers</code>)</td></tr>
   <tr><td>Particiones de datos</td><td>NVS 64 KB + <code>storage</code> SPIFFS ≈ 9,9 MB</td><td>—</td></tr>
   <tr><td>Salidas DNS de fábrica</td><td>192.168.4.1 (AP)</td><td>IP STA la asigna la red superior</td></tr>
 </table>
@@ -246,6 +246,7 @@ reescritos con poca frecuencia. Es un sistema de archivos con desgaste y sin dia
   <tr><td><code>src/stats.c / .h</code></td><td>Contadores diarios persistentes (<code>/storage/stats.bin</code>) y leads con consentimiento (<code>/storage/leads.bin</code>), tarea <code>tb_stats</code> (§25, §28).</td></tr>
   <tr><td><code>src/proxy.c / .h</code></td><td>Lista de proxies gratuitos en <code>/storage/proxies.bin</code>: descarga de listas grandes, prueba real por lotes, autoprueba, modo manual/automático con failover y servidor proxy HTTP local (§27).</td></tr>
   <tr><td><code>src/agent.c / .h</code></td><td>Agente de bolsillo: chat con un LLM remoto compatible con OpenAI, configuración en su propio namespace NVS (<code>tb_agent</code>) y buffers estáticos (§29).</td></tr>
+  <tr><td><code>src/pago.c / .h</code></td><td>Datos de cobro por PagoMóvil (teléfono, cédula/RIF, banco, monto) en NVS propio <code>tb_pago</code>; el portal los muestra y el comprobante se envía por WhatsApp (§7).</td></tr>
   <tr><td><code>src/led_btn.c / .h</code></td><td>LED RGB WS2812 de estado por RMT y botón BOOT con pulsaciones largas de 5 s / 15 s (§26).</td></tr>
   <tr><td><code>src/qr_lib.h</code></td><td>Generador de QR <code>qrcode-generator 1.4.4</code> (MIT) minificado como cadena C, servido en <code>/qr.js</code> para el cartel imprimible del panel.</td></tr>
   <tr><td><code>src/captive_dns.c / .h</code></td><td>Servidor DNS crudo UDP 53: detección de portal por SO, IPs autorizadas, contador de ingresos, filtro de anuncios.</td></tr>
@@ -312,7 +313,7 @@ configuraciones existentes.</p>
   <b>v4</b>: <code>open_auto</code> (1 = conectar solo a la red abierta más fuerte). Migra desde <code>features_v3</code> (conserva sus valores), <code>v2</code> y <code>v1</code>.</td></tr>
   <tr><td><code>vouchers_v1</code></td><td>blob <code>tb_vouchers_t</code></td><td><code>count</code> + hasta <b>128</b> × {<code>code[9]</code>, <code>minutes</code>, <code>used</code>} (<code>TB_MAX_VOUCHERS</code>).</td></tr>
 </table>
-<div class="note"><b>Datos pesados fuera de NVS:</b> proxies, leads, contadores diarios y logo viven en SPIFFS (<code>/storage</code>), no en NVS, para no llenar la partición de 64 KB ni reescribirla constantemente (§25, §27, §28).</div>
+<div class="note"><b>Datos pesados fuera de NVS:</b> proxies, leads, contadores diarios, accesos y logo viven en SPIFFS (<code>/storage</code>), no en NVS, para no llenar la partición de 64 KB ni reescribirla constantemente (§25, §27, §28). El agente (§29) y el cobro PagoMóvil (§7) usan namespaces NVS propios (<code>tb_agent</code>, <code>tb_pago</code>), separados de <code>tb_cfg</code> y excluidos del backup.</div>
 
 <h3>Reglas de migración</h3>
 <ul>
@@ -429,6 +430,13 @@ Así el sistema operativo del cliente entiende que está detrás de un portal ca
   <li><code>open_h == close_h</code> significa 24 h; <code>open_h &gt; close_h</code> soporta horario nocturno (p. ej. 20 → 3).</li>
 </ul>
 
+<h3>Cobro con PagoMóvil</h3>
+<ul>
+  <li>Pensado para Venezuela: el portal muestra los datos de cobro (banco, teléfono, cédula/RIF y monto en Bs) y el cliente paga desde su banco.</li>
+  <li>Tras pagar, escribe la referencia y pulsa <b>Enviar comprobante por WhatsApp</b>: abre el chat del negocio (número de la pestaña Vitrina) con el mensaje ya redactado (banco, cédula/RIF, monto y referencia).</li>
+  <li>No hay verificación automática del pago (PagoMóvil no ofrece una API pública de comercio): el negocio comprueba el abono y entrega el acceso o el voucher.</li>
+  <li>Se configura en Portal → Cobro con PagoMóvil (<code>GET /api/pago</code> público y <code>POST /api/pago_save</code> admin) y se guarda en el namespace NVS <code>tb_pago</code>.</li>
+</ul>
 <h3>Registro de accesos</h3>
 <ul>
   <li>Cada autorización correcta del portal se guarda en <code>/storage/access.bin</code> (hasta 64; al llenarse se descarta la más antigua) con IP, método (clave, voucher o libre), código usado y fecha.</li>
@@ -518,6 +526,8 @@ Los buffers de respuesta de los handlers son <code>static</code> (un solo hilo d
   <tr><td><code>GET /api/stats</code></td><td><span class="tag adm">admin</span></td><td>Contadores diarios + acumulados: <code>{day,logins,vouchers,dns,fw,leads,unauth,lan,iso,bw,auth_now,blocked_now,leads_n}</code>.</td></tr>
   <tr><td><code>GET /api/access</code></td><td><span class="tag adm">admin</span></td><td>Últimos 20 accesos al portal: <code>[{t,ip,m,c}]</code> (fecha, IP, método 0 clave / 1 voucher / 2 libre, código).</td></tr>
   <tr><td><code>POST /api/access_del</code></td><td><span class="tag adm">admin</span></td><td>Borra el registro de accesos del portal.</td></tr>
+  <tr><td><code>GET /api/pago</code></td><td><span class="tag pub">público</span></td><td>Datos de cobro PagoMóvil para el portal: <code>{on, phone, id, bank, amount}</code>.</td></tr>
+  <tr><td><code>POST /api/pago_save</code></td><td><span class="tag adm">admin</span></td><td><code>on</code>, <code>phone</code>, <code>id</code> (cédula/RIF), <code>bank</code>, <code>amount</code> (Bs).</td></tr>
   <tr><td><code>POST /api/led_test</code></td><td><span class="tag adm">admin</span></td><td>Diagnóstico del LED RGB: <code>r,g,b</code> 0–255, <code>t</code> segundos (1–60) y <code>bl=1</code> para parpadear; fuerza el color y vuelve solo al estado normal.</td></tr>
   <tr><td><code>GET /api/agent</code></td><td><span class="tag adm">admin</span></td><td>Configuración del agente: <code>{on, url, model, key_set, max_tokens}</code> (la clave nunca se devuelve).</td></tr>
   <tr><td><code>POST /api/agent_save</code></td><td><span class="tag adm">admin</span></td><td><code>on</code>, <code>url</code>, <code>model</code>, <code>key</code> (vacío = conservar), <code>max_tokens</code> 32–1024, <code>clear_key=1</code>.</td></tr>
@@ -917,7 +927,7 @@ barata para detectar llaves o comillas desbalanceadas antes de una compilación 
   <tr><td><code>tb_pxop</code> (bajo demanda)</td><td>10240 B descarga / 4096 B prueba y autoprueba</td><td>3</td><td>Se crea y se destruye al terminar cada operación; una sola a la vez.</td></tr>
   <tr><td><code>tb_agent</code></td><td>8192 B</td><td>2</td><td>Chat con el LLM remoto (TLS); una consulta a la vez, buffers estáticos de ~6 KB.</td></tr>
 </table>
-<div class="note"><b>Buffers estáticos añadidos en v1.1:</b> <code>s_list</code> del proxy (512 × 16 B = 8 KB), buffers de respuesta de leads/vouchers/proxy (≈ 8–12 KB) y la lista de tareas anteriores. La subida del logo se hace por trozos de 1 KB (sin buffer de 24 KB). La RAM estática quedó en 44,8 % (146 784 B) con ≈ 90 KB de heap libres al arrancar. Si el enlazador se queda sin RAM interna, el primer candidato a mover a PSRAM (<code>EXT_RAM_BSS_ATTR</code>) es <code>s_list</code> (requiere habilitar PSRAM en sdkconfig).</div>
+<div class="note"><b>Buffers estáticos añadidos en v1.1:</b> <code>s_list</code> del proxy (512 × 16 B = 8 KB), buffers de respuesta de leads/vouchers/proxy (≈ 8–12 KB) y la lista de tareas anteriores. La subida del logo se hace por trozos de 1 KB (sin buffer de 24 KB). La RAM estática quedó en 45,0 % (147 568 B) con ≈ 90 KB de heap libres al arrancar. Si el enlazador se queda sin RAM interna, el primer candidato a mover a PSRAM (<code>EXT_RAM_BSS_ATTR</code>) es <code>s_list</code> (requiere habilitar PSRAM en sdkconfig).</div>
 
 <h3>Reglas de oro para mantenerlo liviano</h3>
 <ol>
@@ -929,7 +939,7 @@ barata para detectar llaves o comillas desbalanceadas antes de una compilación 
   <li>Mide siempre con el resumen de <code>pio run</code> (RAM estática / tamaño de app).</li>
   <li>Al añadir rutas, sube <code>max_uri_handlers</code> y verifica el log: <i>«no slots left for registering handler»</i>.</li>
 </ol>
-<div class="ok">Estado actual (v1.2.0): <b>RAM 44,8 %</b> (146 784 / 327 680 B) y <b>app 35,9 %</b> de la ranura de 3 MB (1 130 239 B). Heap al arrancar: 70 736 B.</div>
+<div class="ok">Estado actual (v1.2.0): <b>RAM 45,0 %</b> (147 568 / 327 680 B) y <b>app 35,9 %</b> de la ranura de 3 MB (1 130 239 B). Heap al arrancar: 69 828 B.</div>
 </section>
 
 <!-- ============================================================ -->
