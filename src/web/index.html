@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ESP32-S3 Repeater</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;margin:0;padding:16px}
+.card{max-width:420px;margin:auto;background:#1e293b;padding:18px;border-radius:12px}
+h1{font-size:1.2rem;margin:0 0 12px}
+label{display:block;font-size:.85rem;margin-top:10px;color:#94a3b8}
+input,select,button{width:100%;padding:10px;margin-top:4px;border-radius:8px;border:1px solid #334155;background:#0f172a;color:#f8fafc;box-sizing:border-box}
+button{background:#2563eb;border:none;margin-top:16px;font-weight:600;cursor:pointer}
+.st{font-size:.82rem;background:#0f172a;padding:10px;border-radius:8px;margin-bottom:10px;color:#38bdf8}
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>ESP32-S3 Repetidor + Portal</h1>
+  <div id="st" class="st">Cargando estado...</div>
+  <form id="f">
+    <label>Modo / Perfil</label>
+    <select name="mode">
+      <option value="0">0 - Solo Repetidor + Portal (Máximo rendimiento)</option>
+      <option value="1">1 - Repetidor + Portal + TinyUSB HID</option>
+      <option value="2">2 - Solo Portal Cautivo (AP aislado)</option>
+    </select>
+    <label>SSID Wi-Fi Upstream</label>
+    <input name="ssid" placeholder="Nombre de red">
+    <label>Clave Wi-Fi</label>
+    <input name="pass" type="password" placeholder="Contraseña">
+    <label>DNS Primario</label>
+    <input name="dns" value="1.1.1.1">
+    <button type="submit">Guardar y Aplicar</button>
+  </form>
+</div>
+<script>
+async function load(){
+  try{
+    const r=await fetch('/api/status');const d=await r.json();
+    document.getElementById('st').textContent=
+      `STA: ${d.sta?'Conectado':'Sin conexión'} (${d.sta_ip||'-'}) | NAPT: ${d.napt?'ON':'OFF'} | Clientes: ${d.clients} | Canal: ${d.ch}`;
+    document.querySelector('[name=mode]').value=String(d.mode);
+  }catch(e){}
+}
+document.getElementById('f').onsubmit=async e=>{
+  e.preventDefault();
+  const body=new URLSearchParams(new FormData(e.target)).toString();
+  await fetch('/api/save',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body});
+  alert('Guardado. Reconectando / reiniciando...');
+  setTimeout(load,2500);
+};
+load();setInterval(load,4000);
+</script>
+</body>
+</html>

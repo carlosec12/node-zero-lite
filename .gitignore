@@ -1,0 +1,8 @@
+.pio/
+managed_components/
+sdkconfig.esp32s3
+*.bin
+*.elf
+*.map
+.vscode/
+hs_err_pid*.log
