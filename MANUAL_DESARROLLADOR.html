@@ -651,6 +651,7 @@ el nivel simple en <code>nz_mode</code> y si el asistente ya se mostró en <code
   <li>Tras autorizar: temporizador con <code>rem_s</code>, botón Desconectar y redirección a <code>portal_url</code> si está configurada.</li>
   <li>Formulario de contactos (<code>sendLead</code>): visible solo si <code>brand.leads=1</code>; pide nombre, WhatsApp y consentimiento; envía <code>POST /api/lead</code> y muestra confirmación sin bloquear la conexión.</li>
   <li>Errores mapeados: 429 (espera), <code>TERMS</code>, <code>CLOSED</code>, código inválido, clave incorrecta.</li>
+  <li>Si un cliente ya validó la red y no le vuelve a salir el aviso del portal, «Expulsar a todos los clientes» (Inicio) o reconectar su Wi‑Fi fuerza la redetección; el portal también se abre entrando a <code>http://192.168.4.1/</code>.</li>
 </ul>
 
 <h3>Cómo editar sin romper nada</h3>
@@ -975,6 +976,10 @@ barata para detectar llaves o comillas desbalanceadas antes de una compilación 
   <tr><td>WS2812 no enciende</td><td>Pin de LED distinto en la revisión de placa</td><td>El firmware pilota GPIO48 y GPIO38; si la placa usa otro, cambiarlo en <code>platformio.ini</code> (<code>-DTB_LED_GPIO_A/B</code>). El log dice «LED RGB no disponible» si RMT falla.</td></tr>
   <tr><td>Pulsar BOOT no hace nada</td><td>El botón se lee al soltar o GPIO0 está ocupado/strapping</td><td>Mantener pulsado y soltar tras 5 s/15 s; el LED avisa del avance. En placas sin botón BOOT accesible usar <code>/api/factory_reset</code>.</td></tr>
   <tr><td>Compilar falla en <code>lwip</code> por <code>tb_lwip_hooks.h</code></td><td>El include de la ruta no llegó a la librería</td><td>Revisar <code>src/CMakeLists.txt</code> (<code>target_include_directories</code> sobre la librería <code>lwip</code>) y hacer <code>fullclean</code>.</td></tr>
+  <tr><td>El LED RGB está verde pero un cliente no tiene Internet</td><td>El verde indica que el ESP32 tiene Internet por su red superior; no que el cliente esté autorizado</td><td>El cliente debe autorizar en el portal (<code>http://192.168.4.1/</code>) o canjear su voucher. Los no autorizados quedan bloqueados a propósito (§24).</td></tr>
+  <tr><td>No aparece solo el aviso de «iniciar sesión en la red» en el teléfono/PC</td><td>El sistema operativo del cliente cachea la validación de esa red desde la última vez que funcionó</td><td>Olvidar la red o desactivar/activar el Wi‑Fi del cliente; abrir cualquier web http (redirige al portal) o entrar a <code>http://192.168.4.1/</code>. El equipo ya responde a las sondas de Android/iOS/Windows con 302 al portal (verificado con <code>/generate_204</code> y el DNS).</td></tr>
+  <tr><td>Cliente autorizado pero sigue sin Internet</td><td>La red superior no tiene salida, hay un portal externo o el proxy está mal configurado</td><td>Mirar Inicio (sonda de Internet / portal externo), Probar en el panel, o apagar el proxy (modo 0) y probar de nuevo.</td></tr>
+  <tr><td>El portal no pide de nuevo la clave al reconectar</td><td>(corregido) la autorización se guardaba por IP para siempre</td><td>Al desconectarse un cliente se revoca su autorización (§6). Si se queda conectado, mantiene su sesión hasta que caduque.</td></tr>
 </table>
 </section>
 
@@ -1146,7 +1151,7 @@ Los pines se fijan por build flags: <code>TB_LED_GPIO_A=48</code>, <code>TB_LED_
 <h3>Colores de estado (semáforo del Wi-Fi)</h3>
 <table>
   <tr><th>Color</th><th>Significado</th></tr>
-  <tr><td><b>Verde</b></td><td>Conectado a la red superior <b>y con Internet</b> (sonda en estado «en línea», HTTP 204).</td></tr>
+  <tr><td><b>Verde</b></td><td>Conectado a la red superior <b>y con Internet</b> (sonda en estado «en línea», HTTP 204). Es el estado del <b>equipo</b>: no garantiza Internet a los clientes del AP hasta que autoricen en el portal.</td></tr>
   <tr><td><b>Amarillo parpadeando</b></td><td>Conectado a una Wi-Fi pero <b>sin Internet confirmado</b>: sonda desconocida (recién arrancado), portal externo de la red superior o sin salida. Parpadea 500 ms encendido / 500 ms apagado.</td></tr>
   <tr><td><b>Rojo</b></td><td><b>Sin conexión</b> a ninguna red superior (y por tanto sin Internet), habiendo redes guardadas.</td></tr>
   <tr><td><b>Blanco parpadeando</b></td><td><b>Sin ninguna red</b>: no hay perfiles Wi-Fi guardados (hay que configurarla) o el equipo está en modo 2 (solo portal, sin enlace superior).</td></tr>
