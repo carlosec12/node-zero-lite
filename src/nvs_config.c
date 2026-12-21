@@ -367,3 +367,27 @@ esp_err_t tb_config_wifi_recover(void) {
     cfg.sta_mac[0] = '\0';
     return tb_config_save(&cfg);
 }
+
+// ---- Red abierta temporal: respaldo de la clave del AP ----
+#define TB_NVS_KEY_AP_BAK "ap_bak"
+
+bool tb_ap_pass_backup(const char *pass) {
+    if (!pass || !pass[0]) return false;
+    nvs_handle_t h;
+    if (nvs_open(TB_NVS_NAMESPACE, NVS_READWRITE, &h) != ESP_OK) return false;
+    esp_err_t err = nvs_set_str(h, TB_NVS_KEY_AP_BAK, pass);
+    if (err == ESP_OK) err = nvs_commit(h);
+    nvs_close(h);
+    return err == ESP_OK;
+}
+
+bool tb_ap_pass_restore(char *out, size_t cap) {
+    if (!out || cap < 2) return false;
+    out[0] = '\0';
+    nvs_handle_t h;
+    if (nvs_open(TB_NVS_NAMESPACE, NVS_READONLY, &h) != ESP_OK) return false;
+    size_t n = cap;
+    esp_err_t err = nvs_get_str(h, TB_NVS_KEY_AP_BAK, out, &n);
+    nvs_close(h);
+    return err == ESP_OK && out[0] != '\0';
+}

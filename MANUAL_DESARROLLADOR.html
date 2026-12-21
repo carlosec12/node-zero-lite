@@ -189,7 +189,7 @@ blanca, términos legales, códigos de acceso (vouchers), horario comercial, blo
 <table>
   <tr><th>Recurso</th><th>Uso</th><th>Límite</th></tr>
   <tr><td>RAM estática interna</td><td>≈ 147 568 bytes (45,0 %)</td><td>327 680 bytes</td></tr>
-  <tr><td>App (ranura OTA)</td><td>≈ 1 139 811 bytes (35,9 %)</td><td>3 145 728 bytes (3 MB)</td></tr>
+  <tr><td>App (ranura OTA)</td><td>≈ 1 140 671 bytes (35,9 %)</td><td>3 145 728 bytes (3 MB)</td></tr>
   <tr><td>Rutas HTTP registradas</td><td>61 (54 de API/panel/recursos + 7 de detección de portal cautivo) + catch-all 404</td><td>64 slots (<code>max_uri_handlers</code>)</td></tr>
   <tr><td>Particiones de datos</td><td>NVS 64 KB + <code>storage</code> SPIFFS ≈ 9,9 MB</td><td>—</td></tr>
   <tr><td>Salidas DNS de fábrica</td><td>192.168.4.1 (AP)</td><td>IP STA la asigna la red superior</td></tr>
@@ -306,6 +306,7 @@ configuraciones existentes.</p>
   <tr><td><code>cfg_v3</code></td><td>blob <code>tb_config_t</code></td><td>Modo, captive, AP (ssid, pass, canal, oculta, máx. clientes, TX), sesión, DNS, URL/clave portal, clave admin, MAC STA, Worker (URL, token, intervalo), perfil activo.</td></tr>
   <tr><td><code>profs_v1</code></td><td>blob</td><td>Hasta 8 perfiles Wi-Fi (SSID, clave, prioridad, auto_join, used). Se gestionan con <code>tb_config_add_profile</code> y las rutas <code>/api/profiles</code> / <code>/api/profile_act</code>.</td></tr>
   <tr><td><code>ap_psk</code> / <code>adm_psk</code></td><td>string NVS</td><td>Credenciales únicas de fábrica. <b>Priman sobre la cfg</b>; si se borran, vuelven los valores de <code>cfg_v3</code>.</td></tr>
+  <tr><td><code>ap_bak</code></td><td>string NVS</td><td>Clave del AP guardada al dejar la red abierta (<code>ap_open=1</code>); se restaura al volver a cerrarla.</td></tr>
   <tr><td><code>brand_v4</code></td><td>blob <code>tb_brand_t</code></td><td><code>name[33]</code>, <code>msg[65]</code>, <code>terms[161]</code>, <code>title[33]</code>, <code>icon[9]</code>, <code>accent[8]</code>,
   <b>nuevo en v4</b>: <code>wa[24]</code> (WhatsApp, solo dígitos), <code>ig[48]</code> (Instagram sin @), <code>web[120]</code> (URL https). Migra desde <code>brand_v3</code>/<code>brand_v2</code> leyendo el prefijo.</td></tr>
   <tr><td><code>features_v4</code></td><td>blob <code>tb_features_t</code></td><td><code>adblock</code>, <code>open_h</code>, <code>close_h</code>, <code>tz</code> (int8, −12…14), <code>site[25]</code>,
@@ -557,6 +558,7 @@ Los buffers de respuesta de los handlers son <code>static</code> (un solo hilo d
   <tr><td><code>mode</code> 0–3</td><td>Cambia el perfil; requiere reinicio.</td></tr>
   <tr><td><code>captive</code> 0/1, <code>ap_ssid</code>, <code>hidden</code> 0/1, <code>ap_ch</code> 1–13, <code>tx</code> 8–80</td><td>Requieren reinicio.</td></tr>
   <tr><td><code>ap_pass</code></td><td>Mínimo 8 caracteres (<code>AP_PASS_MIN8</code>).</td></tr>
+  <tr><td><code>ap_open</code> 0/1</td><td>1 = red del AP abierta (sin clave): guarda la clave actual en NVS (<code>ap_bak</code>) y la vacía; 0 = restaura la clave guardada. Requiere reinicio. El portal sigue exigiendo autorización.</td></tr>
   <tr><td><code>max_c</code> 1–10</td><td>Máximo de clientes simultáneos del AP (límite de ESP32-S3 en ESP-IDF). Se aplica en vivo.</td></tr>
   <tr><td><code>sess_min</code> 0–1440</td><td>Se aplica en vivo (0 = ilimitado).</td></tr>
   <tr><td><code>dns</code></td><td>Debe ser IPv4 válida (<code>DNS_INVALID</code>).</td></tr>
@@ -619,7 +621,7 @@ el nivel simple en <code>nz_mode</code> y si el asistente ya se mostró en <code
   <tr><th>Pestaña</th><th>Contenido principal</th></tr>
   <tr><td><b>Inicio</b> (<code>t0</code>)</td><td>Tarjeta grande de estado (Internet conectado / conectado sin Internet / sin conexión) con leyenda de colores del LED, accesos rápidos a Wi-Fi, Portal, Vitrina y Proxy, 6 KPIs (red, IP, NAPT, dispositivos/canal, ingresos/bloqueos, horario), línea de estado del proxy de salida (modo, índice activo, país y latencia), 6 contadores diarios (<code>/api/stats</code>), clientes conectados con expulsar, expulsar todos, sonda de Internet, reinicio.</td></tr>
   <tr><td><b>Repetidor</b> (<code>t1</code>)</td><td>Escaneo de redes, SSID/clave, DNS con presets, MAC efectiva con origen + entrada normalizada + «MAC aleatoria»/«Clonar router»/«Restaurar fábrica», perfiles guardados con usar/editar/borrar, e interruptor persistente «Redes abiertas».</td></tr>
-  <tr><td><b>Portal</b> (<code>t2</code>)</td><td>Todo lo del portal cautivo, la marca, adblock, canal AP, vouchers en lote, lista de códigos, hoja imprimible 58/80 mm, cartel QR imprimible, borrar códigos y <b>accesos recientes al portal</b> (últimos 20 con IP, método, código y fecha; actualizar/borrar).</td></tr>
+  <tr><td><b>Portal</b> (<code>t2</code>)</td><td>Todo lo del portal cautivo, la marca, adblock, canal AP, <b>red del AP con o sin clave</b> (al abrirla se guarda la clave y se restaura al cerrarla), vouchers en lote, lista de códigos, hoja imprimible 58/80 mm, cartel QR imprimible, borrar códigos, cobro con PagoMóvil (los campos se ocultan si está desactivado) y <b>accesos recientes al portal</b> (últimos 20 con IP, método, código y fecha; actualizar/borrar).</td></tr>
   <tr><td><b>Vitrina</b> (<code>t3</code>, <code>.tabadv</code>)</td><td>Logo del portal (subida redimensionada en canvas, vista previa, borrar), botones WhatsApp/Instagram/web, interruptor «Clientes interesados» (<code>leads_on</code>), lista de leads con enlace directo a WhatsApp, descarga CSV, borrar leads.</td></tr>
   <tr><td><b>Proxy</b> (<code>t4</code>, <code>.tabadv</code>)</td><td>Estado en vivo (guardados, vivos, modo, activo, servidor local, PAC), fuentes públicas (TheSpeedX, monosans, proxifly HTTP/SOCKS5), URL personalizada, descargar, probar lote de 24, autoprueba, vaciar, modo 0/1/2, lista paginada de 12 con Probar/Usar y filtro «solo verificados». <b>Apagado por defecto.</b></td></tr>
   <tr><td><b>Avanzado</b> (<code>t5</code>, <code>.tabadv</code>)</td><td>Modo de operación (incluye «Extensor de LAN»), límite de banda, aislamiento LAN, Cloudflare (URL/token/intervalo), clave admin, nombre del sitio, horario y zona, backup/restore, OTA, claves de provisión, restablecimiento de fábrica.</td></tr>
@@ -939,7 +941,7 @@ barata para detectar llaves o comillas desbalanceadas antes de una compilación 
   <li>Mide siempre con el resumen de <code>pio run</code> (RAM estática / tamaño de app).</li>
   <li>Al añadir rutas, sube <code>max_uri_handlers</code> y verifica el log: <i>«no slots left for registering handler»</i>.</li>
 </ol>
-<div class="ok">Estado actual (v1.2.0): <b>RAM 45,0 %</b> (147 568 / 327 680 B) y <b>app 35,9 %</b> de la ranura de 3 MB (1 130 239 B). Heap al arrancar: 69 828 B.</div>
+<div class="ok">Estado actual (v1.2.0): <b>RAM 45,0 %</b> (147 568 / 327 680 B) y <b>app 35,9 %</b> de la ranura de 3 MB (1 130 239 B). Heap al arrancar: 69 840 B.</div>
 </section>
 
 <!-- ============================================================ -->

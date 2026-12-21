@@ -1225,6 +1225,21 @@ static esp_err_t apply_config_body(httpd_req_t *req, const char *body) {
         tb_str_copy(s_cfg->ap_pass, sizeof(s_cfg->ap_pass), tmp);
         need_restart = true;
     }
+    if (tb_form_get_field(body, "ap_open", tmp, sizeof(tmp))) {
+        int open = atoi(tmp) ? 1 : 0;
+        if (open && s_cfg->ap_pass[0]) {
+            // Red abierta: se guarda la clave para poder restaurarla
+            tb_ap_pass_backup(s_cfg->ap_pass);
+            s_cfg->ap_pass[0] = '\0';
+            need_restart = true;
+        } else if (!open && !s_cfg->ap_pass[0]) {
+            char saved[80];
+            if (tb_ap_pass_restore(saved, sizeof(saved))) {
+                tb_str_copy(s_cfg->ap_pass, sizeof(s_cfg->ap_pass), saved);
+                need_restart = true;
+            }
+        }
+    }
     if (tb_form_get_field(body, "max_c", tmp, sizeof(tmp)) && tmp[0]) {
         int mc = atoi(tmp);
         if (mc >= 1 && mc <= TB_MAX_CLIENTS) s_cfg->ap_max_conn = (uint8_t)mc;

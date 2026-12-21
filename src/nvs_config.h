@@ -111,9 +111,11 @@ esp_err_t tb_features_load(tb_features_t *f);
 esp_err_t tb_features_save(const tb_features_t *f);
 
 // Restablecimiento de fábrica conservando las credenciales únicas (ap_psk/adm_psk si existen).
-esp_err_t tb_config_factory_reset(void);
-// Recuperación de Wi-Fi: borra redes guardadas y MAC clonada (conserva AP, admin y portal).
+esp_err_t tb_config_factory_reset(void);// Recuperación de Wi-Fi: borra redes guardadas y MAC clonada (conserva AP, admin y portal).
 esp_err_t tb_config_wifi_recover(void);
+// Red abierta temporal: guarda la clave del AP y la restaura al volver a cerrarla.
+bool tb_ap_pass_backup(const char *pass);
+bool tb_ap_pass_restore(char *out, size_t cap);
 
 // Credenciales únicas de fábrica (claves NVS separadas que priman sobre la cfg).
 // Con cadenas vacías se borran y vuelven a aplicarse los valores de la cfg.
