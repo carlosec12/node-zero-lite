@@ -10,7 +10,6 @@
 #include "led_btn.h"
 #include "stats.h"
 #include "proxy.h"
-#include "agent.h"
 #include "ota_update.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
@@ -76,8 +75,6 @@ void app_main(void) {
     // 2b. Proxies gratuitos: lista persistente + proxy HTTP local para clientes del AP
     tb_proxy_init();
     if (s_feat.proxy_port) tb_proxy_server_start(s_feat.proxy_port);
-    // 2c. Agente de bolsillo (LLM remoto compatible con OpenAI; apagado por defecto)
-    tb_agent_start();
 
     // 3. Iniciar servidor HTTP nativo ligero (local)
     ESP_ERROR_CHECK(tb_web_server_start(&s_cfg));

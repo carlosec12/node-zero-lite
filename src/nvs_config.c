@@ -50,7 +50,7 @@ void tb_config_set_defaults(tb_config_t *cfg) {
     cfg->sta_mac[0] = '\0';
     cfg->cf_url[0] = '\0';
     cfg->cf_token[0] = '\0';
-    cfg->cf_interval_s = 15;
+    cfg->cf_interval_s = 60;
     cfg->active_profile = 0;
 }
 

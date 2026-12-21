@@ -15,7 +15,6 @@ idf_component_register(
         "led_btn.c"
         "stats.c"
         "proxy.c"
-        "agent.c"
         "pago.c"
     INCLUDE_DIRS "."
     REQUIRES

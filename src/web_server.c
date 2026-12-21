@@ -12,7 +12,6 @@
 #include "proxy.h"
 #include "firewall.h"
 #include "led_btn.h"
-#include "agent.h"
 #include "pago.h"
 #include "esp_http_server.h"
 #include "esp_system.h"
@@ -975,71 +974,6 @@ static esp_err_t led_test_handler(httpd_req_t *req) {
     return httpd_resp_sendstr(req, "{\"ok\":true}");
 }
 
-// ---- Agente de bolsillo (LLM remoto; configuración y chat desde el panel) ----
-static esp_err_t agent_get_handler(httpd_req_t *req) {
-    if (!check_admin_auth(req)) return ESP_OK;
-    static char buf[600];
-    int n = tb_agent_config_json(buf, sizeof(buf));
-    httpd_resp_set_type(req, "application/json");
-    return httpd_resp_send(req, buf, clamp_len(n, sizeof(buf)));
-}
-
-static esp_err_t agent_save_handler(httpd_req_t *req) {
-    if (!check_admin_auth(req)) return ESP_OK;
-    char body[512];
-    int rlen = httpd_req_recv(req, body, sizeof(body) - 1);
-    if (rlen <= 0) return httpd_resp_send_500(req);
-    body[rlen] = '\0';
-    char on[8] = {0}, url[160] = {0}, model[56] = {0}, key[180] = {0}, mt[8] = {0}, clr[6] = {0};
-    tb_form_get_field(body, "on", on, sizeof(on));
-    tb_form_get_field(body, "url", url, sizeof(url));
-    tb_form_get_field(body, "model", model, sizeof(model));
-    tb_form_get_field(body, "key", key, sizeof(key));
-    tb_form_get_field(body, "max_tokens", mt, sizeof(mt));
-    tb_form_get_field(body, "clear_key", clr, sizeof(clr));
-    bool clear_key = (clr[0] == '1');
-    tb_agent_apply(on[0] ? on : NULL, url, model, key, mt[0] ? mt : NULL, clear_key);
-    httpd_resp_set_type(req, "application/json");
-    return httpd_resp_sendstr(req, "{\"ok\":true}");
-}
-
-static esp_err_t agent_chat_handler(httpd_req_t *req) {
-    if (!check_admin_auth(req)) return ESP_OK;
-    char body[256];
-    int rlen = httpd_req_recv(req, body, sizeof(body) - 1);
-    if (rlen <= 0) return httpd_resp_send_500(req);
-    body[rlen] = '\0';
-    char msg[200] = {0};
-    tb_form_get_field(body, "msg", msg, sizeof(msg));
-    if (!msg[0]) return save_error(req, "EMPTY");
-    if (!tb_agent_ask(msg)) return save_error(req, "BUSY");
-    httpd_resp_set_type(req, "application/json");
-    return httpd_resp_sendstr(req, "{\"ok\":true}");
-}
-
-static esp_err_t agent_status_handler(httpd_req_t *req) {
-    if (!check_admin_auth(req)) return ESP_OK;
-    static char buf[1800];
-    int n = tb_agent_status_json(buf, sizeof(buf));
-    httpd_resp_set_type(req, "application/json");
-    return httpd_resp_send(req, buf, clamp_len(n, sizeof(buf)));
-}
-
-static esp_err_t agent_models_handler(httpd_req_t *req) {
-    if (!check_admin_auth(req)) return ESP_OK;
-    if (!tb_agent_models_start()) return save_error(req, "BUSY");
-    httpd_resp_set_type(req, "application/json");
-    return httpd_resp_sendstr(req, "{\"ok\":true}");
-}
-
-static esp_err_t agent_models_status_handler(httpd_req_t *req) {
-    if (!check_admin_auth(req)) return ESP_OK;
-    static char buf[1400];
-    int n = tb_agent_models_status_json(buf, sizeof(buf));
-    httpd_resp_set_type(req, "application/json");
-    return httpd_resp_send(req, buf, clamp_len(n, sizeof(buf)));
-}
-
 // ---- Cobro por PagoMóvil (solo muestra datos; el comprobante va por WhatsApp) ----
 static esp_err_t pago_handler(httpd_req_t *req) {
     tb_pago_t p;
@@ -1629,12 +1563,6 @@ esp_err_t tb_web_server_start(tb_config_t *cfg) {
         { .uri = "/api/lead_del",         .method = HTTP_POST, .handler = lead_del_handler },
         { .uri = "/api/stats",            .method = HTTP_GET,  .handler = stats_handler },
     { .uri = "/api/led_test",         .method = HTTP_POST, .handler = led_test_handler },
-    { .uri = "/api/agent",            .method = HTTP_GET,  .handler = agent_get_handler },
-    { .uri = "/api/agent_save",       .method = HTTP_POST, .handler = agent_save_handler },
-    { .uri = "/api/agent_chat",       .method = HTTP_POST, .handler = agent_chat_handler },
-    { .uri = "/api/agent_status",     .method = HTTP_GET,  .handler = agent_status_handler },
-    { .uri = "/api/agent_models",     .method = HTTP_POST, .handler = agent_models_handler },
-    { .uri = "/api/agent_models_status", .method = HTTP_GET, .handler = agent_models_status_handler },
     { .uri = "/api/access",           .method = HTTP_GET,  .handler = access_handler },
     { .uri = "/api/access_del",       .method = HTTP_POST, .handler = access_del_handler },
     { .uri = "/api/pago",             .method = HTTP_GET,  .handler = pago_handler },
