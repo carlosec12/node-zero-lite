@@ -144,7 +144,7 @@ Checklist obligatoria en <a href="#s21" style="color:var(--amber)">§21</a>. Si 
     <span class="badge on">Flash 16 MB · OTA doble ranura</span>
     <span class="badge on">Firmware 1.1.0</span>
     <span class="badge">-Os · sin malloc dinámico</span>
-    <span class="badge">RAM ≈ 50,2 % · Flash ≈ 35,9 %</span>
+    <span class="badge">RAM ≈ 45,4 % · Flash ≈ 35,9 %</span>
   </div>
 </header>
 
@@ -188,8 +188,8 @@ blanca, términos legales, códigos de acceso (vouchers), horario comercial, blo
 <h3>Especificaciones actuales del build</h3>
 <table>
   <tr><th>Recurso</th><th>Uso</th><th>Límite</th></tr>
-  <tr><td>RAM estática interna</td><td>≈ 164 576 bytes (50,2 %)</td><td>327 680 bytes</td></tr>
-  <tr><td>App (ranura OTA)</td><td>≈ 1 128 743 bytes (35,9 %)</td><td>3 145 728 bytes (3 MB)</td></tr>
+  <tr><td>RAM estática interna</td><td>≈ 148 832 bytes (45,4 %)</td><td>327 680 bytes</td></tr>
+  <tr><td>App (ranura OTA)</td><td>≈ 1 130 239 bytes (35,9 %)</td><td>3 145 728 bytes (3 MB)</td></tr>
   <tr><td>Rutas HTTP registradas</td><td>55 (48 de API/panel/recursos + 7 de detección de portal cautivo) + catch-all 404</td><td>64 slots (<code>max_uri_handlers</code>)</td></tr>
   <tr><td>Particiones de datos</td><td>NVS 64 KB + <code>storage</code> SPIFFS ≈ 9,9 MB</td><td>—</td></tr>
   <tr><td>Salidas DNS de fábrica</td><td>192.168.4.1 (AP)</td><td>IP STA la asigna la red superior</td></tr>
@@ -686,6 +686,14 @@ el nivel simple en <code>nz_mode</code> y si el asistente ya se mostró en <code
 configuración y NAPT.</div>
 <p>Buenas prácticas al publicar: subir versión en <code>version.h</code>, compilar, firmar/cargar el binario en el Worker (<code>wrangler</code>) y luego lanzar la OTA.
 El particionado tiene holgura: la app ocupa menos de la mitad de la ranura de 3 MB (ver §1).</p>
+<h3>OTA automática desde GitHub</h3>
+<ul>
+  <li>El equipo comprueba <code>https://raw.githubusercontent.com/carlosec12/node-zero-lite/master/firmware/latest.txt</code> 60 s tras arrancar y después cada 6 h (tarea <code>tb_otachk</code>, 6 KB de pila).</li>
+  <li>El manifiesto tiene dos líneas: la versión y la URL del binario (<code>https://…/node-zero-firmware.bin</code>).</li>
+  <li>Si la versión remota es mayor que <code>TB_FW_VERSION</code> se lanza la OTA normal (HTTPS + rollback) y el equipo reinicia; si es igual o menor, no hace nada. El resultado se ve en el log: <code>OTA auto: remota=… actual=…</code>.</li>
+  <li>Para publicar una versión: subir <code>TB_FW_VERSION</code>, compilar, adjuntar el <code>.bin</code> a un release de GitHub y actualizar <code>firmware/latest.txt</code>.</li>
+  <li>La pestaña Avanzado → OTA permite forzar una URL concreta sin esperar al manifiesto.</li>
+</ul>
 </section>
 
 <!-- ============================================================ -->
@@ -898,7 +906,7 @@ barata para detectar llaves o comillas desbalanceadas antes de una compilación 
   <tr><td><code>tb_pxop</code> (bajo demanda)</td><td>10240 B descarga / 4096 B prueba y autoprueba</td><td>3</td><td>Se crea y se destruye al terminar cada operación; una sola a la vez.</td></tr>
   <tr><td><code>tb_agent</code></td><td>10240 B</td><td>2</td><td>Chat con el LLM remoto (TLS); una consulta a la vez, buffers estáticos de ~6 KB.</td></tr>
 </table>
-<div class="note"><b>Buffers estáticos añadidos en v1.1:</b> <code>s_list</code> del proxy (2048 × 16 B = 32 KB), buffers de respuesta de leads/vouchers/proxy (≈ 8–12 KB) y la lista de tareas anteriores. La subida del logo se hace por trozos de 1 KB (sin buffer de 24 KB). La RAM estática quedó en 50,2 % (164 576 B) con ≈ 90 KB de heap libres al arrancar. Si el enlazador se queda sin RAM interna, el primer candidato a mover a PSRAM (<code>EXT_RAM_BSS_ATTR</code>) es <code>s_list</code> (requiere habilitar PSRAM en sdkconfig).</div>
+<div class="note"><b>Buffers estáticos añadidos en v1.1:</b> <code>s_list</code> del proxy (1024 × 16 B = 16 KB), buffers de respuesta de leads/vouchers/proxy (≈ 8–12 KB) y la lista de tareas anteriores. La subida del logo se hace por trozos de 1 KB (sin buffer de 24 KB). La RAM estática quedó en 45,4 % (148 832 B) con ≈ 90 KB de heap libres al arrancar. Si el enlazador se queda sin RAM interna, el primer candidato a mover a PSRAM (<code>EXT_RAM_BSS_ATTR</code>) es <code>s_list</code> (requiere habilitar PSRAM en sdkconfig).</div>
 
 <h3>Reglas de oro para mantenerlo liviano</h3>
 <ol>
@@ -910,7 +918,7 @@ barata para detectar llaves o comillas desbalanceadas antes de una compilación 
   <li>Mide siempre con el resumen de <code>pio run</code> (RAM estática / tamaño de app).</li>
   <li>Al añadir rutas, sube <code>max_uri_handlers</code> y verifica el log: <i>«no slots left for registering handler»</i>.</li>
 </ol>
-<div class="ok">Estado actual (v1.1.0): <b>RAM 50,2 %</b> (164 576 / 327 680 B) y <b>app 35,9 %</b> de la ranura de 3 MB (1 128 743 B). Heap al arrancar: 58 252 B.</div>
+<div class="ok">Estado actual (v1.1.0): <b>RAM 45,4 %</b> (148 832 / 327 680 B) y <b>app 35,9 %</b> de la ranura de 3 MB (1 130 239 B). Heap al arrancar: 58 252 B.</div>
 </section>
 
 <!-- ============================================================ -->
@@ -1077,7 +1085,7 @@ funcionando pero avisa por log de que proxies, leads, estadísticas y logo no pe
   <tr><td><code>/storage/logo.img</code></td><td>PNG o JPEG (12 B…24 KB)</td><td>Portal (<code>/logo.img</code>) y panel (Vitrina). Subida por <code>POST /api/logo</code>.</td></tr>
   <tr><td><code>/storage/leads.bin</code></td><td><code>uint32 count</code> + hasta 2000 × <code>{uint32 ts, char name[24], char phone[20]}</code></td><td><code>stats.c</code>: <code>tb_leads_append/json/get/count/clear</code>.</td></tr>
   <tr><td><code>/storage/stats.bin</code></td><td>cabecera mágica <code>NZST</code> + <code>tb_stats_t</code></td><td><code>stats.c</code>: contadores diarios.</td></tr>
-  <tr><td><code>/storage/proxies.bin</code></td><td>cabecera mágica <code>NZPX</code> + hasta 2048 × <code>tb_proxy_rec_t</code> (16 B con alineación)</td><td><code>proxy.c</code> (§27).</td></tr>
+  <tr><td><code>/storage/proxies.bin</code></td><td>cabecera mágica <code>NZPX</code> + hasta 1024 × <code>tb_proxy_rec_t</code> (16 B con alineación)</td><td><code>proxy.c</code> (§27).</td></tr>
 </table>
 <h3>Contadores diarios (<code>tb_stats_t</code>)</h3>
 <pre><code>typedef struct {
@@ -1141,7 +1149,7 @@ Está <b>desactivado por defecto</b> (<code>proxy_mode = 0</code>): nada sale po
 Los proxies gratuitos son de terceros, pueden fallar o inspeccionar tráfico HTTP; el panel lo advierte en sus textos de ayuda.</p>
 <h3>Lista persistente</h3>
 <ul>
-  <li>Hasta <b>2048</b> registros (<code>TB_PROXY_MAX</code>) de 16 B en RAM estática (<code>s_list</code>) + <code>/storage/proxies.bin</code> con cabecera <code>NZPX</code>.</li>
+  <li>Hasta <b>1024</b> registros (<code>TB_PROXY_MAX</code>) de 16 B en RAM estática (<code>s_list</code>) + <code>/storage/proxies.bin</code> con cabecera <code>NZPX</code>.</li>
   <li>Registro: <code>ip</code>, <code>port</code>, <code>type</code> (0 HTTP, 1 SOCKS5), <code>alive</code>, <code>ms</code>, <code>fails</code> y <code>cc[2]</code> (país de la lista de origen).</li>
 </ul>
 <h3>Descarga (<code>POST /api/proxy_download</code>, campo <code>url</code>)</h3>
