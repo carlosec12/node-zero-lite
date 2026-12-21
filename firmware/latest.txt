@@ -1,2 +1,2 @@
-1.1.0
-https://github.com/carlosec12/node-zero-lite/releases/download/fw-v1.1.0/node-zero-firmware.bin
+1.2.0
+https://github.com/carlosec12/node-zero-lite/releases/download/fw-v1.2.0/node-zero-firmware.bin

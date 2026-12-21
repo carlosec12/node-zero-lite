@@ -150,7 +150,9 @@ static void ota_check_task(void *arg) {
                 snprintf(s_chk_msg, sizeof(s_chk_msg), "Remota %s / actual %s", v, TB_FW_VERSION);
                 ESP_LOGW(TAG, "OTA auto: remota=%s actual=%s -> %s", v, TB_FW_VERSION,
                          cmp > 0 ? "actualizando" : "sin cambios");
-                if (cmp > 0) tb_ota_start(u);
+                if (cmp > 0) {
+                    if (tb_ota_start(u) == ESP_OK) vTaskDelete(NULL); // libera su pila para la OTA
+                }
             } else {
                 ESP_LOGW(TAG, "OTA auto: %s", s_chk_msg);
             }
