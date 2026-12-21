@@ -24,6 +24,9 @@ static void ota_task(void *arg) {
         .crt_bundle_attach = esp_crt_bundle_attach,
         .timeout_ms = 20000,
         .keep_alive_enable = true,
+        // GitHub redirige a una URL firmada larga: el buffer por defecto no la admite
+        .buffer_size = 2048,
+        .buffer_size_tx = 2048,
     };
     esp_https_ota_config_t ota_cfg = { .http_config = &http_cfg };
 
@@ -50,7 +53,7 @@ esp_err_t tb_ota_start(const char *url) {
     s_err[0] = '\0';
     s_running = true;
     // 16 KB: TLS + escritura de flash
-    BaseType_t ok = xTaskCreate(ota_task, "tb_ota", 16384, NULL, 3, NULL);
+    BaseType_t ok = xTaskCreate(ota_task, "tb_ota", 12288, NULL, 3, NULL);
     if (ok != pdPASS) {
         s_running = false;
         return ESP_FAIL;

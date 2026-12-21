@@ -15,7 +15,7 @@ extern "C" {
 //  - conexión manual (proxy elegido) o automática (el vivo más rápido, con failover)
 //  - proxy HTTP local para clientes del AP (puerto configurable) que sale por el proxy activo
 
-#define TB_PROXY_MAX      1024
+#define TB_PROXY_MAX      512
 #define TB_PROXY_BATCH    24
 
 typedef struct {
