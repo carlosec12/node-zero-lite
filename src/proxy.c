@@ -196,6 +196,7 @@ bool tb_proxy_get(int idx, tb_proxy_rec_t *out) {
 void tb_proxy_clear(void) {
     s_count = 0;
     s_sel = 0;
+    s_mode = 0; // sin proxies no puede quedar un modo activo
     s_test_cursor = 0;
     save_file();
 }

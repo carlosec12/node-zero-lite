@@ -12,6 +12,7 @@
 #include "proxy.h"
 #include "firewall.h"
 #include "led_btn.h"
+#include "agent.h"
 #include "esp_http_server.h"
 #include "esp_system.h"
 #include "esp_timer.h"
@@ -546,8 +547,20 @@ static esp_err_t profile_act_handler(httpd_req_t *req) {
             tb_config_save(s_cfg);
             tb_wifi_repeater_connect(s_cfg->profiles[idx].ssid, s_cfg->profiles[idx].pass);
         } else if (strcmp(act, "del") == 0) {
+            bool was_active = (s_cfg->active_profile == idx);
             memset(&s_cfg->profiles[idx], 0, sizeof(tb_wifi_profile_t));
-            tb_config_save(s_cfg);
+            if (was_active) {
+                // El perfil borrado era el activo: elegir otro guardado para no quedar sin red
+                int next = -1;
+                for (int i = 0; i < TB_MAX_WIFI_PROFILES; i++) {
+                    if (s_cfg->profiles[i].used && s_cfg->profiles[i].ssid[0]) { next = i; break; }
+                }
+                s_cfg->active_profile = (next >= 0) ? (uint8_t)next : 0;
+                tb_config_save(s_cfg);
+                if (next >= 0) tb_wifi_repeater_connect(s_cfg->profiles[next].ssid, s_cfg->profiles[next].pass);
+            } else {
+                tb_config_save(s_cfg);
+            }
         }
     }
     httpd_resp_set_type(req, "application/json");
@@ -953,6 +966,56 @@ static esp_err_t led_test_handler(httpd_req_t *req) {
     return httpd_resp_sendstr(req, "{\"ok\":true}");
 }
 
+// ---- Agente de bolsillo (LLM remoto; configuración y chat desde el panel) ----
+static esp_err_t agent_get_handler(httpd_req_t *req) {
+    if (!check_admin_auth(req)) return ESP_OK;
+    static char buf[600];
+    int n = tb_agent_config_json(buf, sizeof(buf));
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_send(req, buf, clamp_len(n, sizeof(buf)));
+}
+
+static esp_err_t agent_save_handler(httpd_req_t *req) {
+    if (!check_admin_auth(req)) return ESP_OK;
+    char body[512];
+    int rlen = httpd_req_recv(req, body, sizeof(body) - 1);
+    if (rlen <= 0) return httpd_resp_send_500(req);
+    body[rlen] = '\0';
+    char on[8] = {0}, url[160] = {0}, model[56] = {0}, key[180] = {0}, mt[8] = {0}, clr[6] = {0};
+    tb_form_get_field(body, "on", on, sizeof(on));
+    tb_form_get_field(body, "url", url, sizeof(url));
+    tb_form_get_field(body, "model", model, sizeof(model));
+    tb_form_get_field(body, "key", key, sizeof(key));
+    tb_form_get_field(body, "max_tokens", mt, sizeof(mt));
+    tb_form_get_field(body, "clear_key", clr, sizeof(clr));
+    bool clear_key = (clr[0] == '1');
+    tb_agent_apply(on[0] ? on : NULL, url, model, key, mt[0] ? mt : NULL, clear_key);
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, "{\"ok\":true}");
+}
+
+static esp_err_t agent_chat_handler(httpd_req_t *req) {
+    if (!check_admin_auth(req)) return ESP_OK;
+    char body[256];
+    int rlen = httpd_req_recv(req, body, sizeof(body) - 1);
+    if (rlen <= 0) return httpd_resp_send_500(req);
+    body[rlen] = '\0';
+    char msg[200] = {0};
+    tb_form_get_field(body, "msg", msg, sizeof(msg));
+    if (!msg[0]) return save_error(req, "EMPTY");
+    if (!tb_agent_ask(msg)) return save_error(req, "BUSY");
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, "{\"ok\":true}");
+}
+
+static esp_err_t agent_status_handler(httpd_req_t *req) {
+    if (!check_admin_auth(req)) return ESP_OK;
+    static char buf[1800];
+    int n = tb_agent_status_json(buf, sizeof(buf));
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_send(req, buf, clamp_len(n, sizeof(buf)));
+}
+
 static esp_err_t stats_handler(httpd_req_t *req) {
     if (!check_admin_auth(req)) return ESP_OK;
     tb_stats_t st;
@@ -1029,6 +1092,10 @@ static esp_err_t proxy_test_handler(httpd_req_t *req) {
 static esp_err_t proxy_clear_handler(httpd_req_t *req) {
     if (!check_admin_auth(req)) return ESP_OK;
     tb_proxy_clear();
+    s_features.proxy_mode = 0;
+    s_features.proxy_sel = 0;
+    tb_features_save(&s_features);
+    tb_proxy_set_mode(0, 0);
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_sendstr(req, "{\"ok\":true}");
 }
@@ -1044,6 +1111,7 @@ static esp_err_t proxy_connect_handler(httpd_req_t *req) {
     int sel = tb_form_get_field(body, "sel", stmp, sizeof(stmp)) ? atoi(stmp) : 0;
     if (mode < 0 || mode > 2) return save_error(req, "PROXY_MODE");
     if (sel < 0 || sel > 65535) sel = 0;
+    if (mode == 1 && (sel < 0 || sel >= tb_proxy_count())) return save_error(req, "PROXY_SEL");
     s_features.proxy_mode = (uint8_t)mode;
     s_features.proxy_sel = (uint16_t)sel;
     tb_features_save(&s_features);
@@ -1478,6 +1546,10 @@ esp_err_t tb_web_server_start(tb_config_t *cfg) {
         { .uri = "/api/lead_del",         .method = HTTP_POST, .handler = lead_del_handler },
         { .uri = "/api/stats",            .method = HTTP_GET,  .handler = stats_handler },
     { .uri = "/api/led_test",         .method = HTTP_POST, .handler = led_test_handler },
+    { .uri = "/api/agent",            .method = HTTP_GET,  .handler = agent_get_handler },
+    { .uri = "/api/agent_save",       .method = HTTP_POST, .handler = agent_save_handler },
+    { .uri = "/api/agent_chat",       .method = HTTP_POST, .handler = agent_chat_handler },
+    { .uri = "/api/agent_status",     .method = HTTP_GET,  .handler = agent_status_handler },
         { .uri = "/api/logo",             .method = HTTP_POST, .handler = logo_post_handler },
         { .uri = "/api/logo_del",         .method = HTTP_POST, .handler = logo_del_handler },
         { .uri = "/logo.img",             .method = HTTP_GET,  .handler = logo_get_handler },

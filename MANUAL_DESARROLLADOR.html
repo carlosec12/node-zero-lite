@@ -124,6 +124,7 @@
     <li><a href="#s26">LED RGB de estado y botón BOOT</a></li>
     <li><a href="#s27">Proxies gratuitos y proxy local</a></li>
     <li><a href="#s28">Vitrina del portal: logo, botones, leads, cartel QR y vouchers en lote</a></li>
+    <li><a href="#s29">Agente de bolsillo (LLM remoto)</a></li>
   </ol>
 </nav>
 
@@ -143,7 +144,7 @@ Checklist obligatoria en <a href="#s21" style="color:var(--amber)">§21</a>. Si 
     <span class="badge on">Flash 16 MB · OTA doble ranura</span>
     <span class="badge on">Firmware 1.1.0</span>
     <span class="badge">-Os · sin malloc dinámico</span>
-    <span class="badge">RAM ≈ 47,2 % · Flash ≈ 35,5 %</span>
+    <span class="badge">RAM ≈ 50,2 % · Flash ≈ 35,9 %</span>
   </div>
 </header>
 
@@ -187,9 +188,9 @@ blanca, términos legales, códigos de acceso (vouchers), horario comercial, blo
 <h3>Especificaciones actuales del build</h3>
 <table>
   <tr><th>Recurso</th><th>Uso</th><th>Límite</th></tr>
-  <tr><td>RAM estática interna</td><td>≈ 154 704 bytes (47,2 %)</td><td>327 680 bytes</td></tr>
-  <tr><td>App (ranura OTA)</td><td>≈ 1 117 635 bytes (35,5 %)</td><td>3 145 728 bytes (3 MB)</td></tr>
-  <tr><td>Rutas HTTP registradas</td><td>51 (44 de API/panel/recursos + 7 de detección de portal cautivo) + catch-all 404</td><td>64 slots (<code>max_uri_handlers</code>)</td></tr>
+  <tr><td>RAM estática interna</td><td>≈ 164 576 bytes (50,2 %)</td><td>327 680 bytes</td></tr>
+  <tr><td>App (ranura OTA)</td><td>≈ 1 128 743 bytes (35,9 %)</td><td>3 145 728 bytes (3 MB)</td></tr>
+  <tr><td>Rutas HTTP registradas</td><td>55 (48 de API/panel/recursos + 7 de detección de portal cautivo) + catch-all 404</td><td>64 slots (<code>max_uri_handlers</code>)</td></tr>
   <tr><td>Particiones de datos</td><td>NVS 64 KB + <code>storage</code> SPIFFS ≈ 9,9 MB</td><td>—</td></tr>
   <tr><td>Salidas DNS de fábrica</td><td>192.168.4.1 (AP)</td><td>IP STA la asigna la red superior</td></tr>
 </table>
@@ -244,6 +245,7 @@ reescritos con poca frecuencia. Es un sistema de archivos con desgaste y sin dia
   <tr><td><code>src/storage.c / .h</code></td><td>Montaje y formateo de la partición SPIFFS <code>storage</code> en <code>/storage</code> (§25).</td></tr>
   <tr><td><code>src/stats.c / .h</code></td><td>Contadores diarios persistentes (<code>/storage/stats.bin</code>) y leads con consentimiento (<code>/storage/leads.bin</code>), tarea <code>tb_stats</code> (§25, §28).</td></tr>
   <tr><td><code>src/proxy.c / .h</code></td><td>Lista de proxies gratuitos en <code>/storage/proxies.bin</code>: descarga de listas grandes, prueba real por lotes, autoprueba, modo manual/automático con failover y servidor proxy HTTP local (§27).</td></tr>
+  <tr><td><code>src/agent.c / .h</code></td><td>Agente de bolsillo: chat con un LLM remoto compatible con OpenAI, configuración en su propio namespace NVS (<code>tb_agent</code>) y buffers estáticos (§29).</td></tr>
   <tr><td><code>src/led_btn.c / .h</code></td><td>LED RGB WS2812 de estado por RMT y botón BOOT con pulsaciones largas de 5 s / 15 s (§26).</td></tr>
   <tr><td><code>src/qr_lib.h</code></td><td>Generador de QR <code>qrcode-generator 1.4.4</code> (MIT) minificado como cadena C, servido en <code>/qr.js</code> para el cartel imprimible del panel.</td></tr>
   <tr><td><code>src/captive_dns.c / .h</code></td><td>Servidor DNS crudo UDP 53: detección de portal por SO, IPs autorizadas, contador de ingresos, filtro de anuncios.</td></tr>
@@ -508,6 +510,10 @@ Los buffers de respuesta de los handlers son <code>static</code> (un solo hilo d
   <tr><td><code>POST /api/vouchers_clear</code></td><td><span class="tag adm">admin</span></td><td>Borra todos los códigos.</td></tr>
   <tr><td><code>GET /api/stats</code></td><td><span class="tag adm">admin</span></td><td>Contadores diarios + acumulados: <code>{day,logins,vouchers,dns,fw,leads,unauth,lan,iso,bw,auth_now,blocked_now,leads_n}</code>.</td></tr>
   <tr><td><code>POST /api/led_test</code></td><td><span class="tag adm">admin</span></td><td>Diagnóstico del LED RGB: <code>r,g,b</code> 0–255, <code>t</code> segundos (1–60) y <code>bl=1</code> para parpadear; fuerza el color y vuelve solo al estado normal.</td></tr>
+  <tr><td><code>GET /api/agent</code></td><td><span class="tag adm">admin</span></td><td>Configuración del agente: <code>{on, url, model, key_set, max_tokens}</code> (la clave nunca se devuelve).</td></tr>
+  <tr><td><code>POST /api/agent_save</code></td><td><span class="tag adm">admin</span></td><td><code>on</code>, <code>url</code>, <code>model</code>, <code>key</code> (vacío = conservar), <code>max_tokens</code> 32–1024, <code>clear_key=1</code>.</td></tr>
+  <tr><td><code>POST /api/agent_chat</code></td><td><span class="tag adm">admin</span></td><td><code>msg</code> (máx. 199): encola el mensaje. Responde <code>BUSY</code> si el agente está ocupado o <code>EMPTY</code>.</td></tr>
+  <tr><td><code>GET /api/agent_status</code></td><td><span class="tag adm">admin</span></td><td><code>{busy, state, reply, err, ms}</code>: estado de la última consulta al LLM.</td></tr>
   <tr><td><code>GET /api/leads</code></td><td><span class="tag adm">admin</span></td><td>Últimos 30 leads: <code>{n, items:[{t,n,p}]}</code>.</td></tr>
   <tr><td><code>GET /api/leads.csv</code></td><td><span class="tag adm">admin</span></td><td>CSV completo <code>fecha,nombre,whatsapp</code> (descarga).</td></tr>
   <tr><td><code>POST /api/lead_del</code></td><td><span class="tag adm">admin</span></td><td>Borra todos los contactos.</td></tr>
@@ -603,6 +609,7 @@ el nivel simple en <code>nz_mode</code> y si el asistente ya se mostró en <code
   Ante 401/429 se cierra sesión automáticamente.</li>
   <li>Todos los campos de contraseña llevan un botón <b>👁/🙈</b> para mostrar u ocultar lo escrito (lo inserta <code>pwEyes()</code> al cargar).</li>
   <li>Un solo helper <code>api(url, opts)</code> centraliza la cabecera.</li>
+  <li>Pestaña <b>Agente</b> (<code>t6</code>, visible también en modo Simple): activar, URL, modelo, clave (con ojo), máximo de tokens y conversación de prueba con sondeo (§29).</li>
   <li><b>Ayudas visibles</b>: cada campo y botón lleva debajo un <code>div.um</code> (texto pequeño gris explicando qué hace y cómo se usa) y cada pestaña una línea de introducción
   con <code>.hint</code> / <code>.hint.plain</code>. Al añadir un control nuevo, añade también su ayuda y la línea de introducción: el usuario final no debe tener que adivinar qué hace cada opción.</li>
   <li>Escape obligatorio con <code>E()</code> (HTML) en cualquier dato que venga del servidor antes de meterlo por <code>innerHTML</code>;
@@ -889,8 +896,9 @@ barata para detectar llaves o comillas desbalanceadas antes de una compilación 
   <tr><td><code>tb_pxacc</code></td><td>3072 B</td><td>3</td><td>Aceptador del proxy HTTP local (1 descriptor por conexión en cola de 4).</td></tr>
   <tr><td><code>tb_px0</code>, <code>tb_px1</code></td><td>6144 B c/u</td><td>3</td><td>Dos trabajadores de relay bidireccional del proxy local.</td></tr>
   <tr><td><code>tb_pxop</code> (bajo demanda)</td><td>10240 B descarga / 4096 B prueba y autoprueba</td><td>3</td><td>Se crea y se destruye al terminar cada operación; una sola a la vez.</td></tr>
+  <tr><td><code>tb_agent</code></td><td>10240 B</td><td>2</td><td>Chat con el LLM remoto (TLS); una consulta a la vez, buffers estáticos de ~6 KB.</td></tr>
 </table>
-<div class="note"><b>Buffers estáticos añadidos en v1.1:</b> <code>s_list</code> del proxy (2048 × 16 B = 32 KB), buffers de respuesta de leads/vouchers/proxy (≈ 8–12 KB) y la lista de tareas anteriores. La subida del logo se hace por trozos de 1 KB (sin buffer de 24 KB). La RAM estática quedó en 47,2 % (154 704 B) con ≈ 90 KB de heap libres al arrancar. Si el enlazador se queda sin RAM interna, el primer candidato a mover a PSRAM (<code>EXT_RAM_BSS_ATTR</code>) es <code>s_list</code> (requiere habilitar PSRAM en sdkconfig).</div>
+<div class="note"><b>Buffers estáticos añadidos en v1.1:</b> <code>s_list</code> del proxy (2048 × 16 B = 32 KB), buffers de respuesta de leads/vouchers/proxy (≈ 8–12 KB) y la lista de tareas anteriores. La subida del logo se hace por trozos de 1 KB (sin buffer de 24 KB). La RAM estática quedó en 50,2 % (164 576 B) con ≈ 90 KB de heap libres al arrancar. Si el enlazador se queda sin RAM interna, el primer candidato a mover a PSRAM (<code>EXT_RAM_BSS_ATTR</code>) es <code>s_list</code> (requiere habilitar PSRAM en sdkconfig).</div>
 
 <h3>Reglas de oro para mantenerlo liviano</h3>
 <ol>
@@ -902,7 +910,7 @@ barata para detectar llaves o comillas desbalanceadas antes de una compilación 
   <li>Mide siempre con el resumen de <code>pio run</code> (RAM estática / tamaño de app).</li>
   <li>Al añadir rutas, sube <code>max_uri_handlers</code> y verifica el log: <i>«no slots left for registering handler»</i>.</li>
 </ol>
-<div class="ok">Estado actual (v1.1.0): <b>RAM 47,2 %</b> (154 704 / 327 680 B) y <b>app 35,5 %</b> de la ranura de 3 MB (1 117 635 B).</div>
+<div class="ok">Estado actual (v1.1.0): <b>RAM 50,2 %</b> (164 576 / 327 680 B) y <b>app 35,9 %</b> de la ranura de 3 MB (1 128 743 B). Heap al arrancar: 58 252 B.</div>
 </section>
 
 <!-- ============================================================ -->
@@ -1174,6 +1182,8 @@ Los proxies gratuitos son de terceros, pueden fallar o inspeccionar tráfico HTT
   <li><code>GET /api/proxy_list?off=0&amp;lim=12&amp;alive=0|1</code>: página de proxies <code>[{i, ip, p, t, a, ms, f}]</code>.</li>
   <li><code>POST /api/proxy_clear</code>: vacía la lista y apaga el proxy (modo 0).</li>
   <li>El panel (pestaña Proxy, solo en modo Técnico) hace sondeo de <code>/api/proxy_status</code> cada 1,5 s mientras hay una operación en curso.</li>
+  <li><b>Lógica del panel:</b> los botones se deshabilitan durante una operación; la paginación se atenúa en los extremos; «Ver PAC» cae a descarga directa si el navegador bloquea la pestaña; usar un proxy no verificado pide confirmación; cada fila muestra «falló N» si se probó y no funcionó; la lista muestra una mini-bandera con los colores del país.</li>
+  <li><b>Vaciar lista</b> deja el modo en 0 y lo persiste (antes quedaba un modo activo sin proxies). <code>/api/proxy_connect</code> rechaza un índice inexistente (<code>PROXY_SEL</code>).</li>
 </ul>
 </section>
 
@@ -1204,6 +1214,38 @@ Los proxies gratuitos son de terceros, pueden fallar o inspeccionar tráfico HTT
   <li><b>Imprimir códigos</b>: rellena <code>#printArea</code> con tarjetas <code>.qcard</code> (nombre del negocio, código, duración y «un solo uso») solo para códigos no usados y llama a <code>window.print()</code>. El CSS <code>@media print</code> oculta el panel y da formato de etiquetas (58/80 mm).</li>
   <li><b>Cartel QR Wi-Fi</b>: carga <code>/qr.js</code> bajo demanda, construye <code>WIFI:T:WPA;S:&lt;ssid&gt;;P:&lt;clave&gt;;;</code> (con escape de <code>\ ; , :</code>) usando <code>ap_ssid</code> y <code>ap_pass</code> de <code>/api/status</code>, dibuja el QR en un canvas y lo inserta en <code>#printArea</code> con nombres, logo/emoji, título y mensaje; luego <code>window.print()</code>.</li>
 </ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="s29">
+<h2 class="sec"><span>29</span>Agente de bolsillo (LLM remoto)</h2>
+<p>Módulo <code>src/agent.c / .h</code>: un agente <b>mínimo</b> que conversa con un modelo remoto usando la conexión Wi‑Fi del equipo.
+No ejecuta el modelo en el ESP32 (imposible con este hardware): solo orquesta la petición HTTPS y muestra la respuesta.
+Es una integración propia y ligera inspirada en la arquitectura de MimiClaw (MIT), no MimiClaw completo.</p>
+<h3>Configuración</h3>
+<ul>
+  <li>Namespace NVS propio <code>tb_agent</code>, blob <code>cfg_v1</code> con máscara <code>NZAG</code>: <code>on</code>, <code>url[128]</code>, <code>model[48]</code>, <code>key[160]</code>, <code>max_tokens</code>.</li>
+  <li>La clave <b>nunca</b> se devuelve al navegador (solo <code>key_set</code>) y <b>no</b> entra en <code>/api/backup</code> (namespace distinto).</li>
+  <li>Apagado por defecto (<code>on=0</code>). Se configura en la pestaña <b>Agente</b> del panel (modo Técnico).</li>
+</ul>
+<h3>Funcionamiento</h3>
+<ol>
+  <li><code>POST /api/agent_chat</code> con <code>msg</code> encola el mensaje (uno a la vez) y despierta la tarea <code>tb_agent</code>.</li>
+  <li>La tarea construye el cuerpo JSON <code>{model, max_tokens, messages:[system, user]}</code> escapando texto con <code>tb_json_escape</code>.</li>
+  <li>Llama al endpoint con <code>esp_http_client</code> (TLS con <code>crt_bundle</code> si la URL es <code>https://</code>), cabecera <code>Authorization: Bearer</code>.</li>
+  <li>Acumula la respuesta en un buffer estático y extrae el primer <code>"content":"…"</code> (parser propio, sin cJSON).</li>
+  <li>El panel consulta <code>GET /api/agent_status</code> cada 1,5 s mientras <code>busy=1</code> y muestra la respuesta.</li>
+</ol>
+<h3>Proveedores compatibles</h3>
+<p>Cualquier API estilo OpenAI Chat Completions: OpenAI, OpenRouter, Google Gemini (endpoint OpenAI‑compat), Groq, Together, DeepSeek, OpenCode u otros. Solo cambian la URL, el modelo y la clave.</p>
+<h3>Límites actuales (a propósito)</h3>
+<ul>
+  <li>Sin herramientas locales, sin memoria de conversación persistente, sin Telegram y sin skills en Lua: eso requiere la integración completa de MimiClaw (ver plan del producto).</li>
+  <li>Una consulta simultánea; mensajes de hasta 199 caracteres; respuesta de hasta 512 caracteres mostrados.</li>
+  <li>Buffers estáticos (~6 KB) y pila de 10 KB; sin malloc en la ruta propia.</li>
+</ul>
+<div class="ok"><b>Verificado en placa:</b> contra un servidor simulado local respondió en 1576 ms; un segundo mensaje mientras el agente piensa devuelve <code>BUSY</code>; y contra <code>https://api.openai.com</code> con clave falsa el handshake TLS funcionó (respuesta HTTP 403, no error de memoria).</div>
+<div class="warn"><b>Seguridad:</b> las claves de API son secretas: no las pegues en capturas ni las compartas. Cualquier persona con acceso al panel puede cambiar la configuración del agente; el panel está protegido por la clave de administración.</div>
 </section>
 
 <footer>

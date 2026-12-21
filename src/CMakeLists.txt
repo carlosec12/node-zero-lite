@@ -15,6 +15,7 @@ idf_component_register(
         "led_btn.c"
         "stats.c"
         "proxy.c"
+        "agent.c"
     INCLUDE_DIRS "."
     REQUIRES
         nvs_flash
