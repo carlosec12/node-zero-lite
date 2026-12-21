@@ -144,7 +144,7 @@ Checklist obligatoria en <a href="#s21" style="color:var(--amber)">§21</a>. Si 
     <span class="badge on">Flash 16 MB · OTA doble ranura</span>
     <span class="badge on">Firmware 1.2.0</span>
     <span class="badge">-Os · sin malloc dinámico</span>
-    <span class="badge">RAM ≈ 42,9 % · Flash ≈ 35,9 %</span>
+    <span class="badge">RAM ≈ 43,7 % · Flash ≈ 35,9 %</span>
   </div>
 </header>
 
@@ -188,9 +188,9 @@ blanca, términos legales, códigos de acceso (vouchers), horario comercial, blo
 <h3>Especificaciones actuales del build</h3>
 <table>
   <tr><th>Recurso</th><th>Uso</th><th>Límite</th></tr>
-  <tr><td>RAM estática interna</td><td>≈ 140 640 bytes (42,9 %)</td><td>327 680 bytes</td></tr>
-  <tr><td>App (ranura OTA)</td><td>≈ 1 130 259 bytes (35,9 %)</td><td>3 145 728 bytes (3 MB)</td></tr>
-  <tr><td>Rutas HTTP registradas</td><td>55 (48 de API/panel/recursos + 7 de detección de portal cautivo) + catch-all 404</td><td>64 slots (<code>max_uri_handlers</code>)</td></tr>
+  <tr><td>RAM estática interna</td><td>≈ 143 312 bytes (43,7 %)</td><td>327 680 bytes</td></tr>
+  <tr><td>App (ranura OTA)</td><td>≈ 1 133 899 bytes (35,9 %)</td><td>3 145 728 bytes (3 MB)</td></tr>
+  <tr><td>Rutas HTTP registradas</td><td>57 (50 de API/panel/recursos + 7 de detección de portal cautivo) + catch-all 404</td><td>64 slots (<code>max_uri_handlers</code>)</td></tr>
   <tr><td>Particiones de datos</td><td>NVS 64 KB + <code>storage</code> SPIFFS ≈ 9,9 MB</td><td>—</td></tr>
   <tr><td>Salidas DNS de fábrica</td><td>192.168.4.1 (AP)</td><td>IP STA la asigna la red superior</td></tr>
 </table>
@@ -514,6 +514,8 @@ Los buffers de respuesta de los handlers son <code>static</code> (un solo hilo d
   <tr><td><code>POST /api/agent_save</code></td><td><span class="tag adm">admin</span></td><td><code>on</code>, <code>url</code>, <code>model</code>, <code>key</code> (vacío = conservar), <code>max_tokens</code> 32–1024, <code>clear_key=1</code>.</td></tr>
   <tr><td><code>POST /api/agent_chat</code></td><td><span class="tag adm">admin</span></td><td><code>msg</code> (máx. 199): encola el mensaje. Responde <code>BUSY</code> si el agente está ocupado o <code>EMPTY</code>.</td></tr>
   <tr><td><code>GET /api/agent_status</code></td><td><span class="tag adm">admin</span></td><td><code>{busy, state, reply, err, ms}</code>: estado de la última consulta al LLM.</td></tr>
+  <tr><td><code>POST /api/agent_models</code></td><td><span class="tag adm">admin</span></td><td>Pide a la API configurada su lista de modelos (deriva <code>/models</code> de la URL <code>/chat/completions</code>).</td></tr>
+  <tr><td><code>GET /api/agent_models_status</code></td><td><span class="tag adm">admin</span></td><td><code>{busy, state, err, models:[...]}</code>; los IDs se normalizan sin el prefijo <code>models/</code>.</td></tr>
   <tr><td><code>GET /api/leads</code></td><td><span class="tag adm">admin</span></td><td>Últimos 30 leads: <code>{n, items:[{t,n,p}]}</code>.</td></tr>
   <tr><td><code>GET /api/leads.csv</code></td><td><span class="tag adm">admin</span></td><td>CSV completo <code>fecha,nombre,whatsapp</code> (descarga).</td></tr>
   <tr><td><code>POST /api/lead_del</code></td><td><span class="tag adm">admin</span></td><td>Borra todos los contactos.</td></tr>
@@ -906,7 +908,7 @@ barata para detectar llaves o comillas desbalanceadas antes de una compilación 
   <tr><td><code>tb_pxop</code> (bajo demanda)</td><td>10240 B descarga / 4096 B prueba y autoprueba</td><td>3</td><td>Se crea y se destruye al terminar cada operación; una sola a la vez.</td></tr>
   <tr><td><code>tb_agent</code></td><td>8192 B</td><td>2</td><td>Chat con el LLM remoto (TLS); una consulta a la vez, buffers estáticos de ~6 KB.</td></tr>
 </table>
-<div class="note"><b>Buffers estáticos añadidos en v1.1:</b> <code>s_list</code> del proxy (512 × 16 B = 8 KB), buffers de respuesta de leads/vouchers/proxy (≈ 8–12 KB) y la lista de tareas anteriores. La subida del logo se hace por trozos de 1 KB (sin buffer de 24 KB). La RAM estática quedó en 42,9 % (140 640 B) con ≈ 90 KB de heap libres al arrancar. Si el enlazador se queda sin RAM interna, el primer candidato a mover a PSRAM (<code>EXT_RAM_BSS_ATTR</code>) es <code>s_list</code> (requiere habilitar PSRAM en sdkconfig).</div>
+<div class="note"><b>Buffers estáticos añadidos en v1.1:</b> <code>s_list</code> del proxy (512 × 16 B = 8 KB), buffers de respuesta de leads/vouchers/proxy (≈ 8–12 KB) y la lista de tareas anteriores. La subida del logo se hace por trozos de 1 KB (sin buffer de 24 KB). La RAM estática quedó en 43,7 % (143 312 B) con ≈ 90 KB de heap libres al arrancar. Si el enlazador se queda sin RAM interna, el primer candidato a mover a PSRAM (<code>EXT_RAM_BSS_ATTR</code>) es <code>s_list</code> (requiere habilitar PSRAM en sdkconfig).</div>
 
 <h3>Reglas de oro para mantenerlo liviano</h3>
 <ol>
@@ -918,7 +920,7 @@ barata para detectar llaves o comillas desbalanceadas antes de una compilación 
   <li>Mide siempre con el resumen de <code>pio run</code> (RAM estática / tamaño de app).</li>
   <li>Al añadir rutas, sube <code>max_uri_handlers</code> y verifica el log: <i>«no slots left for registering handler»</i>.</li>
 </ol>
-<div class="ok">Estado actual (v1.2.0): <b>RAM 42,9 %</b> (140 640 / 327 680 B) y <b>app 35,9 %</b> de la ranura de 3 MB (1 130 239 B). Heap al arrancar: 77 460 B.</div>
+<div class="ok">Estado actual (v1.2.0): <b>RAM 43,7 %</b> (143 312 / 327 680 B) y <b>app 35,9 %</b> de la ranura de 3 MB (1 130 239 B). Heap al arrancar: 74 644 B.</div>
 </section>
 
 <!-- ============================================================ -->
@@ -1244,6 +1246,12 @@ Es una integración propia y ligera inspirada en la arquitectura de MimiClaw (MI
   <li>Acumula la respuesta en un buffer estático y extrae el primer <code>"content":"…"</code> (parser propio, sin cJSON).</li>
   <li>El panel consulta <code>GET /api/agent_status</code> cada 1,5 s mientras <code>busy=1</code> y muestra la respuesta.</li>
 </ol>
+<h3>Cargar modelos desde la API</h3>
+<ul>
+  <li>Botón «Cargar modelos de la API» en la pestaña Agente: el equipo deriva <code>/models</code> de la URL configurada (debe terminar en <code>/chat/completions</code>), pide la lista con la clave guardada y la muestra en un desplegable; al elegir uno se copia al campo Modelo.</li>
+  <li>Verificado con la API de Google (endpoint OpenAI-compat): devolvió sus 75 modelos. La API no indica cuáles son gratuitos: eso depende de la cuenta y su cuota; se valida de verdad enviando una consulta de prueba al modelo elegido.</li>
+  <li>La petición TLS puede fallar de forma intermitente si el heap está fragmentado (error de mbedtls −0x008D); reintentar suele funcionar. La solución definitiva es habilitar PSRAM o ajustar los buffers de mbedTLS.</li>
+</ul>
 <h3>Proveedores compatibles</h3>
 <p>Cualquier API estilo OpenAI Chat Completions: OpenAI, OpenRouter, Google Gemini (endpoint OpenAI‑compat), Groq, Together, DeepSeek, OpenCode u otros. Solo cambian la URL, el modelo y la clave.</p>
 <h3>Límites actuales (a propósito)</h3>

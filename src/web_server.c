@@ -1016,6 +1016,21 @@ static esp_err_t agent_status_handler(httpd_req_t *req) {
     return httpd_resp_send(req, buf, clamp_len(n, sizeof(buf)));
 }
 
+static esp_err_t agent_models_handler(httpd_req_t *req) {
+    if (!check_admin_auth(req)) return ESP_OK;
+    if (!tb_agent_models_start()) return save_error(req, "BUSY");
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, "{\"ok\":true}");
+}
+
+static esp_err_t agent_models_status_handler(httpd_req_t *req) {
+    if (!check_admin_auth(req)) return ESP_OK;
+    static char buf[1400];
+    int n = tb_agent_models_status_json(buf, sizeof(buf));
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_send(req, buf, clamp_len(n, sizeof(buf)));
+}
+
 static esp_err_t stats_handler(httpd_req_t *req) {
     if (!check_admin_auth(req)) return ESP_OK;
     tb_stats_t st;
@@ -1550,6 +1565,8 @@ esp_err_t tb_web_server_start(tb_config_t *cfg) {
     { .uri = "/api/agent_save",       .method = HTTP_POST, .handler = agent_save_handler },
     { .uri = "/api/agent_chat",       .method = HTTP_POST, .handler = agent_chat_handler },
     { .uri = "/api/agent_status",     .method = HTTP_GET,  .handler = agent_status_handler },
+    { .uri = "/api/agent_models",     .method = HTTP_POST, .handler = agent_models_handler },
+    { .uri = "/api/agent_models_status", .method = HTTP_GET, .handler = agent_models_status_handler },
         { .uri = "/api/logo",             .method = HTTP_POST, .handler = logo_post_handler },
         { .uri = "/api/logo_del",         .method = HTTP_POST, .handler = logo_del_handler },
         { .uri = "/logo.img",             .method = HTTP_GET,  .handler = logo_get_handler },

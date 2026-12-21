@@ -75,6 +75,10 @@ static char     s_msg[192];
 static char     s_body[1536];
 static char     s_resp[3072];
 static int      s_resp_len;
+static volatile uint8_t s_job = 0;      // 0 = chat, 1 = lista de modelos
+static char     s_models[1024] = "[]";
+static char     s_models_err[48];
+static volatile uint8_t s_models_state = AG_IDLE;
 
 static esp_err_t http_evt(esp_http_client_event_t *e) {
     if (e->event_id == HTTP_EVENT_ON_DATA && e->data && e->data_len > 0) {
@@ -178,10 +182,92 @@ static void run_chat(void) {
     ESP_LOGW(TAG, "respuesta del agente en %u ms", (unsigned)s_ms);
 }
 
+static void run_models(void) {
+    s_models_state = AG_BUSY;
+    s_models_err[0] = '\0';
+    snprintf(s_models, sizeof(s_models), "[]");
+    char murl[160];
+    size_t ul = strlen(s_cfg.url);
+    static const char suf[] = "/chat/completions";
+    size_t sl = sizeof(suf) - 1;
+    if (ul > sl && strcmp(s_cfg.url + ul - sl, suf) == 0) {
+        snprintf(murl, sizeof(murl), "%.*s/models", (int)(ul - sl), s_cfg.url);
+    } else {
+        snprintf(s_models_err, sizeof(s_models_err), "La URL debe terminar en /chat/completions");
+        s_models_state = AG_ERR;
+        return;
+    }
+    if (!s_cfg.key[0]) {
+        snprintf(s_models_err, sizeof(s_models_err), "Falta la clave de API");
+        s_models_state = AG_ERR;
+        return;
+    }
+    s_resp_len = 0;
+    s_resp[0] = '\0';
+    esp_http_client_config_t hc;
+    memset(&hc, 0, sizeof(hc));
+    hc.url = murl;
+    hc.timeout_ms = 15000;
+    hc.event_handler = http_evt;
+    if (strncmp(murl, "https://", 8) == 0) hc.crt_bundle_attach = esp_crt_bundle_attach;
+    esp_http_client_handle_t cl = esp_http_client_init(&hc);
+    if (!cl) { snprintf(s_models_err, sizeof(s_models_err), "No se pudo iniciar HTTP"); s_models_state = AG_ERR; return; }
+    char auth[180];
+    snprintf(auth, sizeof(auth), "Bearer %s", s_cfg.key);
+    esp_http_client_set_header(cl, "Authorization", auth);
+    esp_err_t err = esp_http_client_perform(cl);
+    int code = esp_http_client_get_status_code(cl);
+    esp_http_client_cleanup(cl);
+    if (err != ESP_OK || code != 200) {
+        snprintf(s_models_err, sizeof(s_models_err), "HTTP %d", code);
+        s_models_state = AG_ERR;
+        return;
+    }
+    size_t pos = 0;
+    s_models[pos++] = '[';
+    s_models[pos] = '\0';
+    int n = 0;
+    const char *p = s_resp;
+    while ((p = strstr(p, "\"id\"")) != NULL) {
+        p += 4;
+        while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+        if (*p != ':') continue;
+        p++;
+        while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+        if (*p != '"') continue;
+        p++;
+        const char *e = strchr(p, '"');
+        if (!e) break;
+        const char *id = p;
+        size_t il = (size_t)(e - p);
+        p = e + 1;
+        if (il > 7 && strncmp(id, "models/", 7) == 0) { id += 7; il -= 7; }
+        if (il == 0 || il > 60) continue;
+        int w = snprintf(s_models + pos, sizeof(s_models) - pos, "%s\"%.*s\"", n ? "," : "", (int)il, id);
+        if (w <= 0 || pos + (size_t)w >= sizeof(s_models) - 2) break;
+        pos += (size_t)w;
+        n++;
+    }
+    if (n == 0) {
+        snprintf(s_models, sizeof(s_models), "[]");
+        snprintf(s_models_err, sizeof(s_models_err), "La API no devolvió modelos");
+        s_models_state = AG_ERR;
+    } else {
+        snprintf(s_models + pos, sizeof(s_models) - pos, "]");
+        s_models_state = AG_OK;
+        ESP_LOGW(TAG, "modelos de la API: %d", n);
+    }
+}
+
 static void agent_task(void *arg) {
     (void)arg;
     for (;;) {
         if (xSemaphoreTake(s_sem, portMAX_DELAY) != pdTRUE) continue;
+        if (s_job == 1) {
+            s_job = 0;
+            run_models();
+            continue;
+        }
         run_chat();
         s_state = (s_state == AG_BUSY) ? AG_ERR : s_state;
     }
@@ -207,6 +293,26 @@ bool tb_agent_ask(const char *msg) {
     s_err[0] = '\0';
     xSemaphoreGive(s_sem);
     return true;
+}
+
+bool tb_agent_models_start(void) {
+    if (!s_sem) return false;
+    if (s_state == AG_BUSY || s_models_state == AG_BUSY) return false;
+    s_job = 1;
+    s_models_state = AG_BUSY;
+    s_models_err[0] = '\0';
+    xSemaphoreGive(s_sem);
+    return true;
+}
+
+int tb_agent_models_status_json(char *out, size_t cap) {
+    if (!out || cap < 32) return 0;
+    static char me[200];
+    tb_json_escape(s_models_err, me, sizeof(me));
+    int n = snprintf(out, cap, "{\"busy\":%u,\"state\":%u,\"err\":\"%s\",\"models\":%s}",
+                     (unsigned)(s_models_state == AG_BUSY ? 1 : 0), (unsigned)s_models_state, me, s_models);
+    if (n < 0 || (size_t)n >= cap) n = (int)cap - 1;
+    return n;
 }
 
 int tb_agent_status_json(char *out, size_t cap) {
