@@ -191,7 +191,7 @@ void tb_agent_start(void) {
     cfg_load();
     s_sem = xSemaphoreCreateBinary();
     if (!s_sem) { ESP_LOGE(TAG, "sin semáforo"); return; }
-    if (xTaskCreate(agent_task, "tb_agent", 10240, NULL, 2, NULL) != pdPASS) {
+    if (xTaskCreate(agent_task, "tb_agent", 8192, NULL, 2, NULL) != pdPASS) {
         ESP_LOGE(TAG, "sin tarea del agente");
         return;
     }

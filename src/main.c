@@ -11,6 +11,7 @@
 #include "stats.h"
 #include "proxy.h"
 #include "agent.h"
+#include "ota_update.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
 #include "esp_sntp.h"
@@ -62,6 +63,8 @@ void app_main(void) {
     esp_ota_mark_app_valid_cancel_rollback();
     // Sonda periódica: detecta portales cautivos de la red superior sin bloquear el portal propio
     tb_net_probe_start();
+    // OTA automática desde el repositorio público (manifiesto firmware/latest.txt)
+    tb_ota_auto_start();
     ESP_LOGW(TAG, "Partición: %s | Firmware: %s",
              esp_ota_get_running_partition()->label, TB_FW_VERSION);
 

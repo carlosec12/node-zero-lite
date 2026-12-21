@@ -10,12 +10,12 @@ extern "C" {
 #endif
 
 // Proxies gratuitos (HTTP / SOCKS5) gestionados en /storage:
-//  - descarga de listas grandes a flash (hasta 2048 proxies)
+//  - descarga de listas grandes a flash (hasta 1024 proxies)
 //  - verificación real de funcionamiento (latencia en ms)
 //  - conexión manual (proxy elegido) o automática (el vivo más rápido, con failover)
 //  - proxy HTTP local para clientes del AP (puerto configurable) que sale por el proxy activo
 
-#define TB_PROXY_MAX      2048
+#define TB_PROXY_MAX      1024
 #define TB_PROXY_BATCH    24
 
 typedef struct {
