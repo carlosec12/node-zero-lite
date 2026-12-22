@@ -19,6 +19,10 @@ uint32_t  tb_portal_auth_count(void); // ingresos al portal desde el arranque
 
 // Filtro de publicidad/rastreo por DNS (clientes autenticados)
 void      tb_captive_set_adblock(bool on);
+void      tb_captive_set_social_mask(uint8_t mask);
+uint8_t   tb_captive_get_social_mask(void);
+void      tb_captive_set_no_video(bool on);
+bool      tb_captive_get_no_video(void);
 uint32_t  tb_captive_blocked_count(void);
 
 #ifdef __cplusplus

@@ -18,6 +18,8 @@ uint32_t  tb_btn_last_ms(void); // última pulsación larga atendida (diagnósti
 // Fuerza un color del LED durante ms (prueba desde el panel). Pasado el tiempo vuelve al estado normal.
 // blink = 1 hace parpadear el color (500 ms encendido / 500 ms apagado).
 void      tb_led_test(uint8_t r, uint8_t g, uint8_t b, uint32_t ms, bool blink);
+// Hace titilar el LED en cian 3 veces cuando ocurre un error y vuelve a la normalidad.
+void      tb_led_flash_error(void);
 
 #ifdef __cplusplus
 }

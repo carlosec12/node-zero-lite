@@ -71,6 +71,7 @@ const char *tb_ota_last_error(void) {
 static char s_chk_msg[128] = "Aún sin comprobar";
 
 const char *tb_ota_check_msg(void) { return s_chk_msg; }
+bool tb_ota_is_running(void) { return s_running; }
 
 typedef struct {
     char *buf;
@@ -162,6 +163,27 @@ static void ota_check_task(void *arg) {
         }
         vTaskDelay(pdMS_TO_TICKS(6UL * 3600UL * 1000UL)); // cada 6 horas
     }
+}
+
+static void ota_check_once_task(void *arg) {
+    (void)arg;
+    char v[16] = {0}, u[160] = {0};
+    if (fetch_manifest(v, u)) {
+        int cmp = ver_cmp(v, TB_FW_VERSION);
+        snprintf(s_chk_msg, sizeof(s_chk_msg),
+                 cmp > 0 ? "Nueva %s disponible (actual %s)" : "Al día (%s)",
+                 cmp > 0 ? v : TB_FW_VERSION, TB_FW_VERSION);
+        if (cmp > 0 && !s_running) {
+            tb_ota_start(u);
+        }
+    }
+    vTaskDelete(NULL);
+}
+
+esp_err_t tb_ota_check_now(void) {
+    if (s_running) return ESP_ERR_INVALID_STATE;
+    snprintf(s_chk_msg, sizeof(s_chk_msg), "Comprobando GitHub...");
+    return (xTaskCreate(ota_check_once_task, "tb_otaman", 6144, NULL, 2, NULL) == pdPASS) ? ESP_OK : ESP_FAIL;
 }
 
 void tb_ota_auto_start(void) {

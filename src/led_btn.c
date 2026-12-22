@@ -35,6 +35,7 @@ static uint32_t s_blink_ms = 0;
 static volatile int64_t  s_force_until_us = 0;
 static volatile uint8_t  s_fr = 0, s_fg = 0, s_fb = 0;
 static volatile uint8_t  s_fblink = 0;
+static volatile int      s_err_phases = 0; // 6 fases = 3 destellos cian (on/off)
 
 #define LED_HOLD_RECOVER_MS 5000U
 #define LED_HOLD_FACTORY_MS 15000U
@@ -79,6 +80,13 @@ static void led_task(void *arg) {
     (void)arg;
     uint32_t press_ms = 0;
     while (1) {
+        if (s_err_phases > 0) {
+            bool on = (s_err_phases & 1) == 0; // 6->on, 5->off, 4->on, 3->off, 2->on, 1->off
+            ws2812_send(0, on ? 180 : 0, on ? 200 : 0);
+            s_err_phases--;
+            vTaskDelay(pdMS_TO_TICKS(160));
+            continue;
+        }
         if (s_force_until_us && esp_timer_get_time() < s_force_until_us) {
             if (s_fblink && (((esp_timer_get_time() / 500000) & 1) != 0)) {
                 ws2812_send(0, 0, 0); // parpadeo: medio segundo apagado
@@ -131,9 +139,20 @@ static void led_task(void *arg) {
                 bool on = ((s_blink_ms / 500U) & 1U) == 0;
                 ws2812_send(on ? 120 : 0, on ? 120 : 0, on ? 120 : 0);
             } else if (!st.sta_connected) {
-                ws2812_send(200, 0, 0);      // rojo: sin conexión y sin Internet
+                if (st.ap_clients > 0) {
+                    bool on = ((s_blink_ms / 500U) & 1U) == 0;
+                    ws2812_send(on ? 200 : 0, 0, 0); // rojo intermitente: sin conexión con clientes
+                } else {
+                    ws2812_send(200, 0, 0);           // rojo fijo: sin conexión y sin clientes
+                }
             } else if (inet == TB_INET_ONLINE) {
-                ws2812_send(0, 160, 20);     // verde: conectado y con Internet
+                if (st.ap_clients > 0) {
+                    bool grn = ((s_blink_ms / 1000U) & 1U) == 0;
+                    if (grn) ws2812_send(0, 160, 20);
+                    else     ws2812_send(150, 150, 150); // alterna verde <-> blanco: Internet OK con clientes
+                } else {
+                    ws2812_send(0, 160, 20);             // verde fijo: Internet OK sin clientes
+                }
             } else {
                 bool on = ((s_blink_ms / 500U) & 1U) == 0;
                 ws2812_send(on ? 160 : 0, on ? 110 : 0, 0); // amarillo parpadeante: conectado sin Internet
@@ -176,4 +195,8 @@ void tb_led_test(uint8_t r, uint8_t g, uint8_t b, uint32_t ms, bool blink) {
     s_fb = b;
     s_fblink = blink ? 1 : 0;
     s_force_until_us = esp_timer_get_time() + (int64_t)ms * 1000;
+}
+
+void tb_led_flash_error(void) {
+    s_err_phases = 6; // 3 destellos cian (on/off x 3) y vuelve al estado normal
 }

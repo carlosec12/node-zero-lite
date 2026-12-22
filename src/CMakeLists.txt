@@ -16,6 +16,8 @@ idf_component_register(
         "stats.c"
         "proxy.c"
         "pago.c"
+        "events.c"
+        "catalog.c"
     INCLUDE_DIRS "."
     REQUIRES
         nvs_flash

@@ -21,7 +21,10 @@ tb_inet_state_t tb_net_probe_check(char *redirect_url, int redirect_len);
 // Último resultado conocido, sin lanzar una sonda nueva.
 tb_inet_state_t tb_net_get_state(char *redirect_url, int redirect_len);
 
-// Sondeo periódico en segundo plano (cada ~90 s) para mantener el estado al día.
+// Latencia de la última sonda exitosa (ms, 0 si falló).
+uint32_t tb_net_last_ms(void);
+
+// Sondeo periódico en segundo plano (cada ~60 s) con failover automático si no hay Internet.
 esp_err_t tb_net_probe_start(void);
 
 #ifdef __cplusplus

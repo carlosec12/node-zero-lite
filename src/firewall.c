@@ -145,6 +145,18 @@ int tb_fw_ip4_input_hook(void *pv, void *nv) {
         pbuf_free(p);
         return 1;
     }
+    // Bloquear DNS-over-TLS (puerto 853) cuando el filtro social o Modo sin videos está activo para evitar bypass de DNS privado
+    const uint8_t *b = (const uint8_t *)p->payload;
+    if ((tb_captive_get_social_mask() != 0 || tb_captive_get_no_video()) && (b[9] == 6 || b[9] == 17)) {
+        uint16_t ihl = (uint16_t)((b[0] & 0x0F) * 4);
+        if (p->len >= ihl + 4) {
+            uint16_t dport = (uint16_t)((b[ihl + 2] << 8) | b[ihl + 3]);
+            if (dport == 853) {
+                pbuf_free(p);
+                return 1;
+            }
+        }
+    }
     // Límite de banda por cliente
     if (s_bw_kbps && !bw_allow(key, p->tot_len)) {
         s_drop_bw++;

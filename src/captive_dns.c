@@ -13,6 +13,8 @@ static uint32_t s_upstream_dns = 0; // En orden de red (ej. 1.1.1.1)
 static uint32_t s_authed_ips[TB_MAX_CLIENTS] = {0};
 static uint32_t s_auth_count = 0;
 static volatile bool s_adblock = false;
+static volatile uint8_t s_social_mask = 0;
+static volatile bool s_no_video = false;
 static volatile uint32_t s_blocked = 0;
 
 uint32_t tb_portal_auth_count(void) {
@@ -21,6 +23,22 @@ uint32_t tb_portal_auth_count(void) {
 
 void tb_captive_set_adblock(bool on) {
     s_adblock = on;
+}
+
+void tb_captive_set_social_mask(uint8_t mask) {
+    s_social_mask = mask;
+}
+
+uint8_t tb_captive_get_social_mask(void) {
+    return s_social_mask;
+}
+
+void tb_captive_set_no_video(bool on) {
+    s_no_video = on;
+}
+
+bool tb_captive_get_no_video(void) {
+    return s_no_video;
 }
 
 uint32_t tb_captive_blocked_count(void) {
@@ -57,6 +75,65 @@ static const char *const k_ad_hosts[] = {
 };
 
 // Comparación por sufijo de dominio, sin distinguir mayúsculas
+static bool host_social_blocked(const char *host) {
+    uint8_t m = s_social_mask;
+    if (!m || !host || !host[0]) return false;
+    static const struct { uint8_t bit; const char *dom; } k_soc[] = {
+        { 0x01, "tiktok.com" }, { 0x01, "tiktokcdn.com" }, { 0x01, "tiktokcdn-us.com" }, { 0x01, "tiktokcdn-eu.com" },
+        { 0x01, "tiktokv.com" }, { 0x01, "tiktokv.us" }, { 0x01, "byteoversea.com" }, { 0x01, "byteoversea.net" },
+        { 0x01, "ibytedtos.com" }, { 0x01, "ibyteimg.com" }, { 0x01, "muscdn.com" }, { 0x01, "musical.ly" },
+        { 0x01, "ttlivecdn.com" }, { 0x01, "bytefcdn-oversea.com" },
+        { 0x02, "facebook.com" }, { 0x02, "fbcdn.net" }, { 0x02, "fbsbx.com" }, { 0x02, "fb.com" }, { 0x02, "messenger.com" },
+        { 0x02, "fb.watch" }, { 0x02, "facebook.net" }, { 0x02, "akamaihd.net" },
+        { 0x04, "instagram.com" }, { 0x04, "cdninstagram.com" }, { 0x04, "ig.me" }, { 0x04, "fbcdn.net" },
+        { 0x08, "youtube.com" }, { 0x08, "youtu.be" }, { 0x08, "googlevideo.com" }, { 0x08, "ytimg.com" },
+        { 0x08, "youtubei.googleapis.com" }, { 0x08, "yt3.ggpht.com" },
+        { 0x10, "x.com" }, { 0x10, "twitter.com" }, { 0x10, "twimg.com" }, { 0x10, "t.co" },
+        { 0x20, "whatsapp.com" }, { 0x20, "whatsapp.net" }, { 0x20, "wa.me" },
+        { 0x40, "twitch.tv" }, { 0x40, "ttvnw.net" }, { 0x40, "jtvnw.net" },
+        { 0x80, "telegram.org" }, { 0x80, "t.me" }, { 0x80, "telegra.ph" },
+    };
+    size_t hl = strlen(host);
+    for (size_t i = 0; i < sizeof(k_soc) / sizeof(k_soc[0]); i++) {
+        if (!(m & k_soc[i].bit)) continue;
+        const char *d = k_soc[i].dom;
+        size_t dl = strlen(d);
+        if (hl == dl && strcasecmp(host, d) == 0) return true;
+        if (hl > dl && host[hl - dl - 1] == '.' && strcasecmp(host + hl - dl, d) == 0) return true;
+    }
+    return false;
+}
+
+// Modo sin videos: bloquea CDNs dedicados a video/streaming sin tumbar textos ni chats
+static bool host_video_blocked(const char *host) {
+    if (!s_no_video || !host || !host[0]) return false;
+    static const char *const k_vid[] = {
+        "googlevideo.com",
+        "fb.watch",
+        "tiktokv.com", "tiktokv.us",
+        "tiktokcdn.com", "tiktokcdn-us.com", "tiktokcdn-eu.com",
+        "ttlivecdn.com", "byteoversea.com", "byteoversea.net",
+        "bytefcdn-oversea.com", "muscdn.com",
+        "ttvnw.net", "jtvnw.net",
+        "video.twimg.com",
+        "vimeocdn.com", "player.vimeo.com",
+        "dmcdn.net", "nflxvideo.net",
+    };
+    size_t hl = strlen(host);
+    // Subdominios de video de Facebook / Instagram (ej. video.xx.fbcdn.net, video-mia3-1.xx.fbcdn.net)
+    if (hl > 10 && strncasecmp(host, "video", 5) == 0 &&
+        strcasecmp(host + hl - 10, ".fbcdn.net") == 0) {
+        return true;
+    }
+    for (size_t i = 0; i < sizeof(k_vid) / sizeof(k_vid[0]); i++) {
+        const char *d = k_vid[i];
+        size_t dl = strlen(d);
+        if (hl == dl && strcasecmp(host, d) == 0) return true;
+        if (hl > dl && host[hl - dl - 1] == '.' && strcasecmp(host + hl - dl, d) == 0) return true;
+    }
+    return false;
+}
+
 static bool host_blocked(const char *host) {
     if (!host || !host[0]) return false;
     for (size_t i = 0; i < sizeof(k_ad_hosts) / sizeof(k_ad_hosts[0]); i++) {
@@ -210,10 +287,13 @@ static void dns_task(void *arg) {
 
         // Si el cliente ya pasó el portal cautivo, resolver DNS real (internet funcional)
         if (tb_portal_is_ip_authed(client.sin_addr.s_addr)) {
-            // Filtro ligero de publicidad/rastreo por DNS
-            if (s_adblock) {
+            // Filtro ligero de publicidad/rastreo, redes sociales y Modo sin videos por DNS
+            if (s_adblock || s_social_mask || s_no_video) {
                 char host[128];
-                if (dns_get_qname(buf, len, host, sizeof(host)) && host_blocked(host)) {
+                if (dns_get_qname(buf, len, host, sizeof(host)) &&
+                    ((s_adblock && host_blocked(host)) ||
+                     (s_social_mask && host_social_blocked(host)) ||
+                     (s_no_video && host_video_blocked(host)))) {
                     buf[2] = 0x81; // QR + RD
                     buf[3] = 0x83; // RA + NXDOMAIN
                     memset(buf + 6, 0, 6);
@@ -261,6 +341,8 @@ esp_err_t tb_captive_dns_start(void) {
     tb_features_t f;
     tb_features_load(&f);
     s_adblock = (f.adblock != 0);
+    s_social_mask = f.social_mask;
+    s_no_video = (f.no_video != 0);
     s_dns_running = true;
     BaseType_t ok = xTaskCreate(dns_task, "tb_dns", 4096, NULL, 4, &s_dns_task);
     if (ok != pdPASS) {

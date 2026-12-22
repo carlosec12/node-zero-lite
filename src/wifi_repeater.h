@@ -28,7 +28,8 @@ bool      tb_wifi_gateway_mac(char out[18]); // MAC del router superior si se co
 uint8_t   tb_wifi_get_mode(void);  // tb_mode_t activo
 bool      tb_wifi_has_profiles(void); // true si hay alguna red guardada con SSID
 void      tb_wifi_set_session_min(uint16_t minutes);
-void      tb_wifi_disconnect_sta(void); // corta la conexión superior (no se reconecta sola hasta pedirlo)
+void      tb_wifi_disconnect_sta(void);
+bool      tb_wifi_failover_next(void); // Rota al siguiente perfil guardado con auto_join (sin Internet) // corta la conexión superior (no se reconecta sola hasta pedirlo)
 void      tb_wifi_set_open_auto(bool on); // conectar solo a la red abierta más fuerte si no hay enlace
 bool      tb_wifi_kick_mac(const char *mac_str);
 int       tb_wifi_kick_all(void);

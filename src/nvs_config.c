@@ -259,6 +259,7 @@ esp_err_t tb_brand_load(tb_brand_t *b) {
         b->wa[sizeof(b->wa) - 1] = '\0';
         b->ig[sizeof(b->ig) - 1] = '\0';
         b->web[sizeof(b->web) - 1] = '\0';
+        b->tt[sizeof(b->tt) - 1] = '\0';
         if (!b->name[0])   snprintf(b->name, sizeof(b->name), "%s", "Node-Zero");
         if (!b->title[0])  snprintf(b->title, sizeof(b->title), "%s", "Acceso Wi-Fi");
         if (!b->icon[0])   snprintf(b->icon, sizeof(b->icon), "%s", "📶");
@@ -281,7 +282,7 @@ esp_err_t tb_features_load(tb_features_t *f) {
     if (nvs_open(TB_NVS_NAMESPACE, NVS_READONLY, &h) != ESP_OK) return ESP_ERR_NOT_FOUND;
     size_t len = sizeof(*f);
     esp_err_t err = nvs_get_blob(h, TB_NVS_KEY_FEATURES, f, &len);
-    bool current = (err == ESP_OK && len == sizeof(*f));
+    bool current = (err == ESP_OK && len >= (size_t)((char *)&f->no_video - (char *)f) && len <= sizeof(*f));
     bool v3 = false;
     if (!current) {
         memset(f, 0, sizeof(*f));

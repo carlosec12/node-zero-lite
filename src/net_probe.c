@@ -1,6 +1,9 @@
 #include "net_probe.h"
+#include "wifi_repeater.h"
+#include "events.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include <string.h>
@@ -8,6 +11,9 @@
 static const char *TAG = "tb_probe";
 static char s_last_redirect[128] = {0};
 static tb_inet_state_t s_state = TB_INET_UNKNOWN;
+static uint32_t s_last_ms = 0;
+
+uint32_t tb_net_last_ms(void) { return s_last_ms; }
 
 static esp_err_t probe_event_handler(esp_http_client_event_t *evt) {
     if (evt->event_id == HTTP_EVENT_ON_HEADER && evt->header_key && evt->header_value) {
@@ -19,17 +25,14 @@ static esp_err_t probe_event_handler(esp_http_client_event_t *evt) {
     return ESP_OK;
 }
 
-tb_inet_state_t tb_net_probe_check(char *redirect_url, int redirect_len) {
-    s_last_redirect[0] = '\0';
-
+static tb_inet_state_t probe_one(const char *url) {
     esp_http_client_config_t cfg = {
-        .url = "http://connectivitycheck.gstatic.com/generate_204",
+        .url = url,
         .method = HTTP_METHOD_GET,
         .timeout_ms = 3500,
         .disable_auto_redirect = true,
         .event_handler = probe_event_handler,
     };
-
     esp_http_client_handle_t client = esp_http_client_init(&cfg);
     if (!client) return TB_INET_OFFLINE;
 
@@ -40,12 +43,23 @@ tb_inet_state_t tb_net_probe_check(char *redirect_url, int redirect_len) {
             state = TB_INET_ONLINE;
         } else if (code == 301 || code == 302 || code == 303 || code == 307 || code == 200) {
             state = TB_INET_CAPTIVE;
-            // No se toca el DNS cautivo local: el portal propio debe seguir funcionando.
-            // El cliente autenticado localmente saldrá al portal externo por NAT.
             ESP_LOGW(TAG, "Portal cautivo upstream detectado (HTTP %d): %s", code, s_last_redirect);
         }
     }
     esp_http_client_cleanup(client);
+    return state;
+}
+
+tb_inet_state_t tb_net_probe_check(char *redirect_url, int redirect_len) {
+    s_last_redirect[0] = '\0';
+    int64_t t0 = esp_timer_get_time();
+
+    tb_inet_state_t state = probe_one("http://connectivitycheck.gstatic.com/generate_204");
+    if (state == TB_INET_OFFLINE) {
+        // Respaldo por si el DNS/firewall bloquea gstatic
+        state = probe_one("http://clients3.google.com/generate_204");
+    }
+    s_last_ms = (state == TB_INET_ONLINE) ? (uint32_t)((esp_timer_get_time() - t0) / 1000ULL) : 0;
     s_state = state;
 
     if (redirect_url && redirect_len > 0) {
@@ -65,10 +79,41 @@ tb_inet_state_t tb_net_get_state(char *redirect_url, int redirect_len) {
 
 static void probe_task(void *arg) {
     (void)arg;
-    vTaskDelay(pdMS_TO_TICKS(45000)); // dar tiempo al arranque del Wi-Fi
+    // Esperar a que STA conecte (máx. 15 s) para encender el LED verde rápido al arrancar
+    for (int w = 0; w < 15; w++) {
+        tb_net_status_t wst;
+        tb_wifi_repeater_get_status(&wst);
+        if (wst.sta_connected) break;
+        vTaskDelay(pdMS_TO_TICKS(1000));
+    }
+    vTaskDelay(pdMS_TO_TICKS(1500));
+    int offline_streak = 0;
     while (1) {
-        tb_net_probe_check(NULL, 0);
-        vTaskDelay(pdMS_TO_TICKS(90000));
+        tb_net_status_t wst;
+        tb_wifi_repeater_get_status(&wst);
+        if (wst.sta_connected) {
+            tb_inet_state_t prev = s_state;
+            tb_inet_state_t cur = tb_net_probe_check(NULL, 0);
+            if (cur == TB_INET_OFFLINE) {
+                offline_streak++;
+                if (offline_streak >= 2) {
+                    // 2 sondas seguidas sin Internet (~2 min): probar otra red guardada
+                    if (tb_wifi_failover_next()) {
+                        offline_streak = 0;
+                    }
+                }
+            } else {
+                offline_streak = 0;
+                if (prev == TB_INET_OFFLINE && cur == TB_INET_ONLINE) {
+                    tb_event_push(TB_EV_INET_UP, "Internet restablecido", wst.connected_ssid);
+                }
+            }
+        } else {
+            offline_streak = 0;
+            s_state = TB_INET_OFFLINE;
+            s_last_ms = 0;
+        }
+        vTaskDelay(pdMS_TO_TICKS(60000));
     }
 }
 

@@ -13,6 +13,8 @@
 #include "firewall.h"
 #include "led_btn.h"
 #include "pago.h"
+#include "events.h"
+#include "catalog.h"
 #include "esp_http_server.h"
 #include "esp_system.h"
 #include "esp_timer.h"
@@ -157,7 +159,7 @@ static int clamp_len(int n, size_t buf_len) {
 
 static void set_sec_headers(httpd_req_t *req, bool admin) {
     httpd_resp_set_hdr(req, "X-Content-Type-Options", "nosniff");
-    httpd_resp_set_hdr(req, "X-Frame-Options", "DENY");
+    httpd_resp_set_hdr(req, "X-Frame-Options", admin ? "DENY" : "SAMEORIGIN");
     httpd_resp_set_hdr(req, "Referrer-Policy", "no-referrer");
     httpd_resp_set_hdr(req, "Permissions-Policy", "camera=(), microphone=(), geolocation=()");
     if (admin) {
@@ -179,6 +181,7 @@ static uint32_t get_req_ip(httpd_req_t *req) {
 }
 
 static esp_err_t save_error(httpd_req_t *req, const char *code) {
+    tb_led_flash_error();
     char buf[64];
     httpd_resp_set_type(req, "application/json");
     snprintf(buf, sizeof(buf), "{\"ok\":false,\"err\":\"%s\"}", code);
@@ -316,6 +319,9 @@ static esp_err_t lead_post_handler(httpd_req_t *req) {
     int total = tb_leads_append(name, phone);
     if (total < 0) return save_error(req, "LEAD_INVALID");
     s_last_lead_s = now;
+    char evd[64];
+    snprintf(evd, sizeof(evd), "%s · %s", name, phone);
+    tb_event_push(TB_EV_LEAD_NEW, "Nuevo lead captado", evd);
     char resp[64];
     snprintf(resp, sizeof(resp), "{\"ok\":true,\"n\":%d}", total);
     httpd_resp_set_type(req, "application/json");
@@ -390,8 +396,19 @@ static esp_err_t portal_auth_handler(httpd_req_t *req) {
             tb_wifi_start_ip_session(ip);
         }
         tb_stats_add_login();
+        tb_led_test(140, 0, 180, 3000, false); // destello morado 3 s al aceptar en el portal
         uint8_t method = voucher ? 1 : ((s_cfg && s_cfg->portal_pass[0]) ? 0 : 2);
         tb_access_add(ip, method, voucher ? code : "");
+        const uint8_t *b = (const uint8_t *)&ip;
+        char ip_s[16], evd[88];
+        snprintf(ip_s, sizeof(ip_s), "%u.%u.%u.%u", b[0], b[1], b[2], b[3]);
+        if (voucher) {
+            snprintf(evd, sizeof(evd), "IP %s · Código %s (%u min)", ip_s, code, (unsigned)vmin);
+            tb_event_push(TB_EV_VOUCHER_USE, "Voucher canjeado", evd);
+        } else {
+            snprintf(evd, sizeof(evd), "IP %s · Método: %s", ip_s, method == 0 ? "Clave" : "Libre");
+            tb_event_push(TB_EV_PORTAL_LOGIN, "Acceso al portal", evd);
+        }
     } else {
         guard_fail(s_portal_guard, ip);
     }
@@ -447,7 +464,7 @@ static esp_err_t status_handler(httpd_req_t *req) {
         "{\"sta\":%s,\"napt\":%s,\"clients\":%u,\"ch\":%u,\"mode\":%u,"
         "\"sta_ip\":\"%s\",\"ssid\":\"%s\",\"ap_ssid\":\"%s\",\"ap_pass\":\"%s\","
         "\"dns\":\"%s\",\"sta_mac\":\"%s\",\"captive\":%u,\"hidden\":%u,\"tx\":%d,\"sess_min\":%u,\"portal_url\":\"%s\",\"cf_url\":\"%s\",\"cf_int\":%u,\"max_c\":%u,\"ap_ch\":%u,\"logins\":%u,\"adblock\":%u,\"blocked\":%u,\"site\":\"%s\",\"hour\":%d,\"oh\":%u,\"cl\":%u,\"tz\":%d,\"open\":%s,\"ver\":\"%s\",\"part\":\"%s\",\"inet\":%d,\"inet_url\":\"%s\","
-        "\"bw\":%u,\"iso\":%u,\"leads\":%u,\"oa\":%u,\"pxm\":%u,\"pxp\":%u,\"gw_mac\":\"%s\",\"logo\":%u}",
+        "\"bw\":%u,\"iso\":%u,\"leads\":%u,\"oa\":%u,\"pxm\":%u,\"pxp\":%u,\"gw_mac\":\"%s\",\"logo\":%u,\"ev_seq\":%u,\"social\":%u,\"no_video\":%u}",
         st.sta_connected ? "true" : "false",
         st.napt_active ? "true" : "false",
         st.ap_clients,
@@ -488,7 +505,10 @@ static esp_err_t status_handler(httpd_req_t *req) {
         (unsigned)s_features.proxy_mode,
         (unsigned)s_features.proxy_port,
         gw_mac,
-        logo_exists() ? 1u : 0u
+        logo_exists() ? 1u : 0u,
+        (unsigned)tb_event_seq(),
+        (unsigned)s_features.social_mask,
+        (unsigned)(s_features.no_video ? 1 : 0)
     );
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_send(req, resp, clamp_len(n, sizeof(resp)));
@@ -509,15 +529,18 @@ static esp_err_t profiles_handler(httpd_req_t *req) {
     buf[pos++] = '[';
     bool first = true;
     if (s_cfg) {
+        tb_net_status_t st;
+        tb_wifi_repeater_get_status(&st);
         for (int i = 0; i < TB_MAX_WIFI_PROFILES && pos + 160 < sizeof(buf); i++) {
             const tb_wifi_profile_t *p = &s_cfg->profiles[i];
             if (!p->used) continue;
             char ssid_e[200];
             tb_json_escape(p->ssid, ssid_e, sizeof(ssid_e));
+            bool is_active = (st.connected_ssid[0] != '\0' && strcmp(st.connected_ssid, p->ssid) == 0);
             int n = snprintf(buf + pos, sizeof(buf) - pos,
                 "%s{\"i\":%d,\"s\":\"%s\",\"p\":%u,\"a\":%u}",
                 first ? "" : ",", i, ssid_e, (unsigned)p->priority,
-                (i == s_cfg->active_profile) ? 1u : 0u);
+                is_active ? 1u : 0u);
             if (n <= 0 || pos + (size_t)n >= sizeof(buf) - 2) break;
             pos += (size_t)n;
             first = false;
@@ -603,7 +626,8 @@ static esp_err_t probe_handler(httpd_req_t *req) {
     char resp[320];
     char loc_e[200];
     tb_json_escape(loc, loc_e, sizeof(loc_e));
-    int n = snprintf(resp, sizeof(resp), "{\"state\":%d,\"url\":\"%s\"}", (int)st, loc_e);
+    int n = snprintf(resp, sizeof(resp), "{\"state\":%d,\"url\":\"%s\",\"ms\":%u}",
+                     (int)st, loc_e, (unsigned)tb_net_last_ms());
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_send(req, resp, clamp_len(n, sizeof(resp)));
 }
@@ -650,7 +674,7 @@ static esp_err_t factory_reset_handler(httpd_req_t *req) {
 static esp_err_t brand_handler(httpd_req_t *req) {
     static char resp[3600];
     static char name_e[200], msg_e[400], terms_e[1000], title_e[200], icon_e[60], site_e[120];
-    static char wa_e[80], ig_e[200], web_e[500];
+    static char wa_e[80], ig_e[200], web_e[500], tt_e[200];
     tb_json_escape(s_brand.name, name_e, sizeof(name_e));
     tb_json_escape(s_brand.msg, msg_e, sizeof(msg_e));
     tb_json_escape(s_brand.terms, terms_e, sizeof(terms_e));
@@ -660,12 +684,13 @@ static esp_err_t brand_handler(httpd_req_t *req) {
     tb_json_escape(s_brand.wa, wa_e, sizeof(wa_e));
     tb_json_escape(s_brand.ig, ig_e, sizeof(ig_e));
     tb_json_escape(s_brand.web, web_e, sizeof(web_e));
+    tb_json_escape(s_brand.tt, tt_e, sizeof(tt_e));
     int n = snprintf(resp, sizeof(resp),
         "{\"name\":\"%s\",\"msg\":\"%s\",\"terms\":\"%s\",\"title\":\"%s\",\"icon\":\"%s\",\"accent\":\"%s\","
-        "\"wa\":\"%s\",\"ig\":\"%s\",\"web\":\"%s\",\"logo\":%s,\"leads\":%s,"
+        "\"wa\":\"%s\",\"ig\":\"%s\",\"tt\":\"%s\",\"web\":\"%s\",\"logo\":%s,\"leads\":%s,"
         "\"site\":\"%s\",\"open\":%s,\"oh\":%u,\"ch\":%u}",
         name_e, msg_e, terms_e, title_e, icon_e, s_brand.accent,
-        wa_e, ig_e, web_e,
+        wa_e, ig_e, tt_e, web_e,
         logo_exists() ? "true" : "false",
         s_features.leads_on ? "true" : "false",
         site_e, schedule_open() ? "true" : "false",
@@ -693,6 +718,73 @@ static esp_err_t provision_handler(httpd_req_t *req) {
     httpd_resp_sendstr(req, "{\"ok\":true,\"reboot\":true}");
     tb_restart_soon(800);
     return ESP_OK;
+}
+
+static esp_err_t ota_status_handler(httpd_req_t *req) {
+    if (!check_admin_auth(req)) return ESP_OK;
+    static char msg_e[200], err_e[180], resp[460];
+    tb_json_escape(tb_ota_check_msg(), msg_e, sizeof(msg_e));
+    tb_json_escape(tb_ota_last_error(), err_e, sizeof(err_e));
+    int n = snprintf(resp, sizeof(resp),
+        "{\"ver\":\"%s\",\"part\":\"%s\",\"running\":%s,\"msg\":\"%s\",\"err\":\"%s\"}",
+        TB_FW_VERSION, esp_ota_get_running_partition()->label,
+        tb_ota_is_running() ? "true" : "false", msg_e, err_e);
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_send(req, resp, clamp_len(n, sizeof(resp)));
+}
+
+static esp_err_t ota_check_handler(httpd_req_t *req) {
+    if (!check_admin_auth(req)) return ESP_OK;
+    esp_err_t err = tb_ota_check_now();
+    httpd_resp_set_type(req, "application/json");
+    if (err == ESP_OK) return httpd_resp_sendstr(req, "{\"ok\":true}");
+    if (err == ESP_ERR_INVALID_STATE) return httpd_resp_sendstr(req, "{\"ok\":false,\"err\":\"OTA_BUSY\"}");
+    return httpd_resp_sendstr(req, "{\"ok\":false,\"err\":\"OTA_CHK\"}");
+}
+
+static esp_err_t catalog_handler(httpd_req_t *req) {
+    tb_catalog_t c;
+    tb_catalog_load(&c);
+    static char buf[1600];
+    int n = tb_catalog_json(&c, buf, sizeof(buf));
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return httpd_resp_send(req, buf, clamp_len(n, sizeof(buf)));
+}
+
+static esp_err_t catalog_save_handler(httpd_req_t *req) {
+    if (!check_admin_auth(req)) return ESP_OK;
+    char body[1024];
+    int rlen = httpd_req_recv(req, body, sizeof(body) - 1);
+    if (rlen <= 0) return httpd_resp_send_500(req);
+    body[rlen] = '\0';
+    tb_catalog_t c;
+    memset(&c, 0, sizeof(c));
+    char tmp[64];
+    if (tb_form_get_field(body, "on", tmp, sizeof(tmp))) c.on = (uint8_t)(atoi(tmp) ? 1 : 0);
+    if (tb_form_get_field(body, "title", tmp, sizeof(tmp))) tb_str_copy(c.title, sizeof(c.title), tmp);
+    int count = 0;
+    for (int i = 0; i < TB_MAX_CAT_ITEMS; i++) {
+        char k[8], em[16] = {0}, nm[32] = {0}, pr[20] = {0}, tg[20] = {0};
+        snprintf(k, sizeof(k), "n%d", i);
+        tb_form_get_field(body, k, nm, sizeof(nm));
+        if (!nm[0]) continue;
+        snprintf(k, sizeof(k), "e%d", i);
+        tb_form_get_field(body, k, em, sizeof(em));
+        snprintf(k, sizeof(k), "p%d", i);
+        tb_form_get_field(body, k, pr, sizeof(pr));
+        snprintf(k, sizeof(k), "g%d", i);
+        tb_form_get_field(body, k, tg, sizeof(tg));
+        tb_str_copy(c.items[count].emoji, sizeof(c.items[count].emoji), em[0] ? em : "⭐");
+        tb_str_copy(c.items[count].name, sizeof(c.items[count].name), nm);
+        tb_str_copy(c.items[count].price, sizeof(c.items[count].price), pr);
+        tb_str_copy(c.items[count].tag, sizeof(c.items[count].tag), tg);
+        count++;
+    }
+    c.count = (uint8_t)count;
+    if (!tb_catalog_save(&c)) return save_error(req, "NVS");
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, "{\"ok\":true}");
 }
 
 static esp_err_t ota_handler(httpd_req_t *req) {
@@ -978,7 +1070,7 @@ static esp_err_t led_test_handler(httpd_req_t *req) {
 static esp_err_t pago_handler(httpd_req_t *req) {
     tb_pago_t p;
     tb_pago_load(&p);
-    static char buf[420];
+    static char buf[896];
     int n = tb_pago_json(&p, buf, sizeof(buf));
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_send(req, buf, clamp_len(n, sizeof(buf)));
@@ -986,21 +1078,76 @@ static esp_err_t pago_handler(httpd_req_t *req) {
 
 static esp_err_t pago_save_handler(httpd_req_t *req) {
     if (!check_admin_auth(req)) return ESP_OK;
-    char body[512];
+    char body[768];
     int rlen = httpd_req_recv(req, body, sizeof(body) - 1);
     if (rlen <= 0) return httpd_resp_send_500(req);
     body[rlen] = '\0';
     tb_pago_t p;
     tb_pago_load(&p);
-    char tmp[64];
+    char tmp[96];
     if (tb_form_get_field(body, "on", tmp, sizeof(tmp))) p.on = (uint8_t)(atoi(tmp) ? 1 : 0);
     if (tb_form_get_field(body, "phone", tmp, sizeof(tmp))) tb_str_copy(p.phone, sizeof(p.phone), tmp);
     if (tb_form_get_field(body, "id", tmp, sizeof(tmp))) tb_str_copy(p.id, sizeof(p.id), tmp);
     if (tb_form_get_field(body, "bank", tmp, sizeof(tmp))) tb_str_copy(p.bank, sizeof(p.bank), tmp);
     if (tb_form_get_field(body, "amount", tmp, sizeof(tmp))) tb_str_copy(p.amount, sizeof(p.amount), tmp);
+    if (tb_form_get_field(body, "usd", tmp, sizeof(tmp))) tb_str_copy(p.usd, sizeof(p.usd), tmp);
+    if (tb_form_get_field(body, "plan", tmp, sizeof(tmp))) tb_str_copy(p.plan, sizeof(p.plan), tmp);
+    if (tb_form_get_field(body, "min", tmp, sizeof(tmp))) {
+        int m = atoi(tmp);
+        if (m < 1) m = 1;
+        if (m > 1440) m = 1440;
+        p.minutes = (uint16_t)m;
+    }
+    if (tb_form_get_field(body, "note", tmp, sizeof(tmp))) tb_str_copy(p.note, sizeof(p.note), tmp);
     if (!tb_pago_save(&p)) return save_error(req, "NVS");
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_sendstr(req, "{\"ok\":true}");
+}
+
+static esp_err_t pago_claim_handler(httpd_req_t *req) {
+    uint32_t ip = get_req_ip(req);
+    uint32_t retry = 0;
+    if (guard_locked(s_portal_guard, ip, &retry)) { send_locked(req, retry); return ESP_OK; }
+    char body[256];
+    int rlen = httpd_req_recv(req, body, sizeof(body) - 1);
+    if (rlen <= 0) return httpd_resp_send_500(req);
+    body[rlen] = '\0';
+    char ref[24] = {0}, name[28] = {0}, phone[20] = {0};
+    tb_form_get_field(body, "ref", ref, sizeof(ref));
+    tb_form_get_field(body, "name", name, sizeof(name));
+    tb_form_get_field(body, "phone", phone, sizeof(phone));
+    if (strlen(ref) < 4) return save_error(req, "REF_SHORT");
+    tb_pago_t pg;
+    tb_pago_load(&pg);
+    const uint8_t *b = (const uint8_t *)&ip;
+    char ip_s[16], evd[128];
+    snprintf(ip_s, sizeof(ip_s), "%u.%u.%u.%u", b[0], b[1], b[2], b[3]);
+    snprintf(evd, sizeof(evd), "Ref %s · %s%s%s · IP %s",
+             ref,
+             name[0] ? name : (pg.plan[0] ? pg.plan : "Pago"),
+             pg.amount[0] ? " · " : "",
+             pg.amount[0] ? pg.amount : "",
+             ip_s);
+    uint32_t seq = tb_event_push(TB_EV_PAGO_CLAIM, "PagoMóvil reportado", evd);
+    char resp[64];
+    int n = snprintf(resp, sizeof(resp), "{\"ok\":true,\"seq\":%u}", (unsigned)seq);
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_send(req, resp, clamp_len(n, sizeof(resp)));
+}
+
+static esp_err_t events_handler(httpd_req_t *req) {
+    if (!check_admin_auth(req)) return ESP_OK;
+    char q[64], val[20] = {0};
+    uint32_t since = 0;
+    if (httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK &&
+        httpd_query_key_value(q, "since", val, sizeof(val)) == ESP_OK) {
+        since = (uint32_t)strtoul(val, NULL, 10);
+    }
+    static char buf[4096];
+    int n = tb_events_since_json(since, buf, sizeof(buf));
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return httpd_resp_send(req, buf, clamp_len(n, sizeof(buf)));
 }
 
 static esp_err_t access_handler(httpd_req_t *req) {
@@ -1219,7 +1366,12 @@ static esp_err_t apply_config_body(httpd_req_t *req, const char *body) {
     }
     if (tb_form_get_field(body, "sta_mac", tmp, sizeof(tmp))) {
         if (tmp[0] == '\0') {
-            s_cfg->sta_mac[0] = '\0';
+            // Volver a la MAC de fábrica también exige reiniciar la radio:
+            // si no, la MAC clonada seguiría activa hasta el próximo arranque.
+            if (s_cfg->sta_mac[0] != '\0') {
+                s_cfg->sta_mac[0] = '\0';
+                need_restart = true;
+            }
         } else {
             // Acepta AA:BB:CC:DD:EE:FF, aa-bb-cc-dd-ee-ff, aabb.ccdd.eeff o 12 hex seguidos
             char clean[13];
@@ -1304,6 +1456,12 @@ static esp_err_t apply_config_body(httpd_req_t *req, const char *body) {
         tb_str_copy(s_brand.ig, sizeof(s_brand.ig), p);
         brand_changed = true;
     }
+    if (tb_form_get_field(body, "brand_tt", tmp, sizeof(tmp))) {
+        const char *p = tmp;
+        while (*p == '@') p++;
+        tb_str_copy(s_brand.tt, sizeof(s_brand.tt), p);
+        brand_changed = true;
+    }
     char web_buf[112];
     if (tb_form_get_field(body, "brand_web", web_buf, sizeof(web_buf))) {
         char norm[128];
@@ -1322,6 +1480,22 @@ static esp_err_t apply_config_body(httpd_req_t *req, const char *body) {
         if (a != s_features.adblock) {
             s_features.adblock = a;
             tb_captive_set_adblock(a != 0);
+            feat_changed = true;
+        }
+    }
+    if (tb_form_get_field(body, "social_mask", tmp, sizeof(tmp))) {
+        uint8_t m = (uint8_t)(atoi(tmp) & 0xFF);
+        if (m != s_features.social_mask) {
+            s_features.social_mask = m;
+            tb_captive_set_social_mask(m);
+            feat_changed = true;
+        }
+    }
+    if (tb_form_get_field(body, "no_video", tmp, sizeof(tmp))) {
+        uint8_t nv = (uint8_t)(atoi(tmp) ? 1 : 0);
+        if (nv != s_features.no_video) {
+            s_features.no_video = nv;
+            tb_captive_set_no_video(nv != 0);
             feat_changed = true;
         }
     }
@@ -1397,7 +1571,9 @@ static esp_err_t apply_config_body(httpd_req_t *req, const char *body) {
         tb_form_get_field(body, "pass", pass, sizeof(pass));
         tb_config_add_profile(s_cfg, ssid, pass, 100);
         tb_config_save(s_cfg);
-        tb_wifi_repeater_connect(ssid, pass);
+        // Si ya hay un reinicio pendiente (p. ej. cambio de MAC), no reconectar
+        // ahora: el arranque aplicará el perfil nuevo desde NVS.
+        if (!need_restart) tb_wifi_repeater_connect(ssid, pass);
     }
 
     esp_err_t serr = tb_config_save(s_cfg);
@@ -1480,8 +1656,11 @@ static esp_err_t backup_handler(httpd_req_t *req) {
     bk_add(b, sizeof(b), &p, "brand_terms", s_brand.terms);
     bk_add(b, sizeof(b), &p, "brand_wa", s_brand.wa);
     bk_add(b, sizeof(b), &p, "brand_ig", s_brand.ig);
+    bk_add(b, sizeof(b), &p, "brand_tt", s_brand.tt);
     bk_add(b, sizeof(b), &p, "brand_web", s_brand.web);
     BK_NUM("adblock", s_features.adblock);
+    BK_NUM("social_mask", s_features.social_mask);
+    BK_NUM("no_video", s_features.no_video);
     bk_add(b, sizeof(b), &p, "site", s_features.site);
     BK_NUM("open_h", s_features.open_h);
     BK_NUM("close_h", s_features.close_h);
@@ -1521,11 +1700,13 @@ esp_err_t tb_web_server_start(tb_config_t *cfg) {
     tb_brand_load(&s_brand);
     tb_features_load(&s_features);
     tb_captive_set_adblock(s_features.adblock != 0);
+    tb_captive_set_social_mask(s_features.social_mask);
+    tb_captive_set_no_video(s_features.no_video != 0);
     apply_net_policy();
 
     httpd_handle_t server = NULL;
     httpd_config_t hcfg = HTTPD_DEFAULT_CONFIG();
-    hcfg.max_uri_handlers = 64;
+    hcfg.max_uri_handlers = 72;
     hcfg.max_open_sockets = 6; // deja sockets libres para DNS y proxy local (lwIP: 16)
     hcfg.stack_size = 6144;
     hcfg.lru_purge_enable = true;
@@ -1551,6 +1732,10 @@ esp_err_t tb_web_server_start(tb_config_t *cfg) {
         { .uri = "/api/reboot",           .method = HTTP_POST, .handler = reboot_handler },
         { .uri = "/api/factory_reset",    .method = HTTP_POST, .handler = factory_reset_handler },
         { .uri = "/api/ota",              .method = HTTP_POST, .handler = ota_handler },
+        { .uri = "/api/ota_status",       .method = HTTP_GET,  .handler = ota_status_handler },
+        { .uri = "/api/ota_check",        .method = HTTP_POST, .handler = ota_check_handler },
+        { .uri = "/api/catalog",          .method = HTTP_GET,  .handler = catalog_handler },
+        { .uri = "/api/catalog_save",     .method = HTTP_POST, .handler = catalog_save_handler },
         { .uri = "/api/provision",        .method = HTTP_POST, .handler = provision_handler },
         { .uri = "/api/vouchers",         .method = HTTP_GET,  .handler = vouchers_handler },
         { .uri = "/api/voucher_gen",      .method = HTTP_POST, .handler = voucher_gen_handler },
@@ -1567,6 +1752,8 @@ esp_err_t tb_web_server_start(tb_config_t *cfg) {
     { .uri = "/api/access_del",       .method = HTTP_POST, .handler = access_del_handler },
     { .uri = "/api/pago",             .method = HTTP_GET,  .handler = pago_handler },
     { .uri = "/api/pago_save",        .method = HTTP_POST, .handler = pago_save_handler },
+    { .uri = "/api/pago_claim",       .method = HTTP_POST, .handler = pago_claim_handler },
+    { .uri = "/api/events",           .method = HTTP_GET,  .handler = events_handler },
         { .uri = "/api/logo",             .method = HTTP_POST, .handler = logo_post_handler },
         { .uri = "/api/logo_del",         .method = HTTP_POST, .handler = logo_del_handler },
         { .uri = "/logo.img",             .method = HTTP_GET,  .handler = logo_get_handler },

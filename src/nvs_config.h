@@ -29,6 +29,7 @@ typedef struct {
     char wa[24];                       // WhatsApp: solo dígitos (ej. 59891234567)
     char ig[48];                       // Instagram: usuario sin @
     char web[120];                     // Botón extra / Google Maps (URL https)
+    char tt[48];                       // TikTok: usuario sin @
 } tb_brand_t;
 
 // Ajustes comerciales y de funciones de red (clave NVS propia)
@@ -46,6 +47,8 @@ typedef struct {
     uint8_t leads_on;    // 1 = pedir nombre/WhatsApp (leads) en el portal
     uint8_t proxy_mode;  // 0 = apagado, 1 = manual, 2 = automático (vivo más rápido)
     uint8_t open_auto;   // 1 = conectar solo a la red abierta más fuerte cuando no haya enlace
+    uint8_t social_mask; // bitmask de redes sociales bloqueadas por DNS (0 = ninguna)
+    uint8_t no_video;    // 1 = Modo sin videos (bloquea CDNs de video/streaming por DNS)
 } tb_features_t;
 
 // Códigos de acceso (vouchers) de un solo uso con duración propia

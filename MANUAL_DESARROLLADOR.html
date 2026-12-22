@@ -142,9 +142,9 @@ Checklist obligatoria en <a href="#s21" style="color:var(--amber)">§21</a>. Si 
   <div class="badges">
     <span class="badge on">ESP32-S3 · ESP-IDF puro</span>
     <span class="badge on">Flash 16 MB · OTA doble ranura</span>
-    <span class="badge on">Firmware 1.2.0</span>
+    <span class="badge on">Firmware 1.2.2</span>
     <span class="badge">-Os · sin malloc dinámico</span>
-    <span class="badge">RAM ≈ 41,2 % · Flash ≈ 35,9 %</span>
+    <span class="badge">RAM ≈ 41,3 % · Flash ≈ 36,1 %</span>
   </div>
 </header>
 
@@ -188,8 +188,8 @@ blanca, términos legales, códigos de acceso (vouchers), horario comercial, blo
 <h3>Especificaciones actuales del build</h3>
 <table>
   <tr><th>Recurso</th><th>Uso</th><th>Límite</th></tr>
-  <tr><td>RAM estática interna</td><td>≈ 135 040 bytes (41,2 %)</td><td>327 680 bytes</td></tr>
-  <tr><td>App (ranura OTA)</td><td>≈ 1 130 367 bytes (35,9 %)</td><td>3 145 728 bytes (3 MB)</td></tr>
+  <tr><td>RAM estática interna</td><td>≈ 135 296 bytes (41,3 %)</td><td>327 680 bytes</td></tr>
+  <tr><td>App (ranura OTA)</td><td>≈ 1 135 011 bytes (36,1 %)</td><td>3 145 728 bytes (3 MB)</td></tr>
   <tr><td>Rutas HTTP registradas</td><td>55 (48 de API/panel/recursos + 7 de detección de portal cautivo) + catch-all 404</td><td>64 slots (<code>max_uri_handlers</code>)</td></tr>
   <tr><td>Particiones de datos</td><td>NVS 64 KB + <code>storage</code> SPIFFS ≈ 9,9 MB</td><td>—</td></tr>
   <tr><td>Salidas DNS de fábrica</td><td>192.168.4.1 (AP)</td><td>IP STA la asigna la red superior</td></tr>
@@ -250,13 +250,13 @@ reescritos con poca frecuencia. Es un sistema de archivos con desgaste y sin dia
   <tr><td><code>src/qr_lib.h</code></td><td>Generador de QR <code>qrcode-generator 1.4.4</code> (MIT) minificado como cadena C, servido en <code>/qr.js</code> para el cartel imprimible del panel.</td></tr>
   <tr><td><code>src/captive_dns.c / .h</code></td><td>Servidor DNS crudo UDP 53: detección de portal por SO, IPs autorizadas, contador de ingresos, filtro de anuncios.</td></tr>
   <tr><td><code>src/net_probe.c / .h</code></td><td>Sonda HTTP cada ~90 s a <code>generate_204</code> para detectar Internet real o portal cautivo de la red superior.</td></tr>
-  <tr><td><code>src/web_server.c / .h</code></td><td><code>esp_http_server</code> con todas las rutas (50), autenticación, guard anti fuerza bruta, API JSON/forms, backup/restore, OTA, provisión, leads, stats, proxy y reset de fábrica.</td></tr>
+  <tr><td><code>src/web_server.c / .h</code></td><td><code>esp_http_server</code> con todas las rutas (55), autenticación, guard anti fuerza bruta, API JSON/forms, backup/restore, OTA, provisión, leads, stats, proxy y reset de fábrica.</td></tr>
   <tr><td><code>src/web_index.h</code></td><td>HTML/CSS/JS embebidos: portal público con logo/botones/leads (<code>TB_CAPTIVE_HTML</code>) y panel de 6 pestañas con asistente (<code>TB_INDEX_HTML</code>).</td></tr>
   <tr><td><code>src/form_utils.c / .h</code></td><td>Utilidades sin heap: <code>tb_str_copy</code>, <code>tb_json_escape</code>, <code>tb_form_get_field</code> (urlencoded).</td></tr>
   <tr><td><code>src/cf_client.c / .h</code></td><td>Tarea HTTPS hacia el Worker: envía estado y ejecuta comandos remotos.</td></tr>
   <tr><td><code>src/ota_update.c / .h</code></td><td>Tarea <code>esp_https_ota</code> con rollback y errores persistentes.</td></tr>
   <tr><td><code>src/hid_tinyusb.c / .h</code></td><td>Perfil TinyUSB HID opcional (modo 1).</td></tr>
-  <tr><td><code>src/version.h</code></td><td><code>TB_FW_VERSION</code> (hoy <code>"1.1.0"</code>); se muestra en panel, estado y log.</td></tr>
+  <tr><td><code>src/version.h</code></td><td><code>TB_FW_VERSION</code> (hoy <code>"1.2.2"</code>); se muestra en panel, estado y log.</td></tr>
   <tr><td><code>node-zero-worker/</code></td><td>Cloudflare Worker «node-zero» con KV, panel remoto, <code>/api/fw</code> (firmware) y <code>/api/apk</code>.</td></tr>
   <tr><td><code>node-zero-android/</code></td><td>APP Android WebView con descubrimiento automático, chips de destino y auto-login.</td></tr>
   <tr><td><code>scripts/test_repeater_api.ps1</code></td><td>Suite QA de 31 comprobaciones contra un equipo en marcha.</td></tr>
@@ -281,6 +281,7 @@ reescritos con poca frecuencia. Es un sistema de archivos con desgaste y sin dia
    tb_stats_set_tz(features.tz)
 7. esp_ota_mark_app_valid_cancel_rollback() → confirma la imagen si venía de OTA
 8. tb_net_probe_start()           → sonda upstream cada ~90 s
+8b. tb_ota_auto_start()           → OTA automática desde GitHub (manifiesto firmware/latest.txt; §12)
 9. tb_captive_dns_start()         → solo si captive=1 y mode≠3
 10. tb_proxy_init() + tb_proxy_server_start(proxy_port) → lista persistente y proxy local si proxy_port≠0
 11. tb_web_server_start(&amp;s_cfg)    → carga marca y features; registra rutas; levanta HTTP :80
@@ -310,7 +311,7 @@ configuraciones existentes.</p>
   <b>nuevo en v4</b>: <code>wa[24]</code> (WhatsApp, solo dígitos), <code>ig[48]</code> (Instagram sin @), <code>web[120]</code> (URL https). Migra desde <code>brand_v3</code>/<code>brand_v2</code> leyendo el prefijo.</td></tr>
   <tr><td><code>features_v4</code></td><td>blob <code>tb_features_t</code></td><td><code>adblock</code>, <code>open_h</code>, <code>close_h</code>, <code>tz</code> (int8, −12…14), <code>site[25]</code>,
   <b>v3</b>: <code>bw_kbps</code> (0–10000, 0 = sin límite), <code>leads_on</code>, <code>proxy_mode</code> (0/1/2), <code>proxy_port</code> (def. 8080), <code>proxy_sel</code>, <code>isolate</code> (def. 1);
-  <b>v4</b>: <code>open_auto</code> (1 = conectar solo a la red abierta más fuerte). Migra desde <code>features_v3</code> (conserva sus valores), <code>v2</code> y <code>v1</code>.</td></tr>
+  <b>v4</b>: <code>open_auto</code> (1 = conectar solo a la red abierta más fuerte), <code>social_mask</code> (bitmask de redes sociales bloqueadas por DNS), <code>no_video</code> (1 = Modo sin videos, bloquea CDNs de video/streaming por DNS). Migra desde <code>features_v3</code> (conserva sus valores), <code>v2</code> y <code>v1</code>.</td></tr>
   <tr><td><code>vouchers_v1</code></td><td>blob <code>tb_vouchers_t</code></td><td><code>count</code> + hasta <b>128</b> × {<code>code[9]</code>, <code>minutes</code>, <code>used</code>} (<code>TB_MAX_VOUCHERS</code>).</td></tr>
 </table>
 <div class="note"><b>Datos pesados fuera de NVS:</b> proxies, leads, contadores diarios, accesos y logo viven en SPIFFS (<code>/storage</code>), no en NVS, para no llenar la partición de 64 KB ni reescribirla constantemente (§25, §27, §28). El cobro PagoMóvil (§7) usa un namespace NVS propio (<code>tb_pago</code>), separado de <code>tb_cfg</code> y excluido del backup.</div>
@@ -349,6 +350,7 @@ features: isolate=1, proxy_port=8080, proxy_mode=0 (proxy desactivado por defect
 <code>esp_netif</code>: AP (192.168.4.1/24) y STA. No hay un bucle de reenvío en espacio de usuario: el firmware solo configura
 y mantiene el enlace. El firewall IPv4 de §24 se engancha dentro de lwIP, así que decidir un paquete no implica copiarlo ni salir a espacio de usuario.</p>
 <div class="note"><b>AP y STA comparten canal:</b> el SoftAP sigue al canal de la red superior (el repetidor no puede estar en dos canales a la vez). Si el AP se configura con un canal fijo (<code>ap_ch</code>), este solo se respeta cuando el STA no está conectado; al enlazar, el AP se mueve al canal del STA, lo que puede desconectar brevemente a los clientes del AP. Tras un cambio de canal, los clientes deben reconectarse.</div>
+<div class="note"><b>Si el router cambia de canal:</b> no hay que hacer nada. ESP-IDF documenta que en modo AP+STA el SoftAP ajusta su canal automáticamente al del STA (<code>esp_wifi.h</code>: «the soft-AP will adjust its channel automatically to be the same as the channel of the station»). El STA se mueve con la red superior, el AP se ajusta solo y el firmware lo registra en el log («Canal cambiado X -&gt; Y: el AP sigue al STA»). Al recuperar IP se rehabilita el NAPT, así que el Internet del equipo vuelve solo; los clientes del AP pueden sufrir un corte breve mientras sus dispositivos reconectan. El canal vigente se ve en el panel (dispositivos · canal) y en <code>ch</code> de <code>/api/status</code>.</div>
 
 <h3>Perfiles y failover</h3>
 <ul>
@@ -555,12 +557,12 @@ Los buffers de respuesta de los handlers son <code>static</code> (un solo hilo d
   <tr><td><code>max_c</code> 1–10</td><td>Máximo de clientes simultáneos del AP (límite de ESP32-S3 en ESP-IDF). Se aplica en vivo.</td></tr>
   <tr><td><code>sess_min</code> 0–1440</td><td>Se aplica en vivo (0 = ilimitado).</td></tr>
   <tr><td><code>dns</code></td><td>Debe ser IPv4 válida (<code>DNS_INVALID</code>).</td></tr>
-  <tr><td><code>sta_mac</code></td><td>MAC válida en cualquier formato habitual (<code>AA:BB:CC:DD:EE:FF</code>, guiones, puntos o 12 hex); se normaliza a mayúsculas. Rechaza multicast (<code>MAC_MULTICAST</code>) y todo-cero (<code>MAC_INVALID</code>). Vacío = fábrica. Requiere reinicio.</td></tr>
+  <tr><td><code>sta_mac</code></td><td>MAC válida en cualquier formato habitual (<code>AA:BB:CC:DD:EE:FF</code>, guiones, puntos o 12 hex); se normaliza a mayúsculas. Rechaza multicast (<code>MAC_MULTICAST</code>) y todo-cero (<code>MAC_INVALID</code>). Vacío = fábrica. Requiere reinicio, igual que <b>borrar</b> una MAC personalizada (si no, seguiría activa hasta el próximo arranque). No puede coincidir con la MAC del AP: en ese caso el firmware usa la de fábrica y lo avisa por log.</td></tr>
   <tr><td><code>portal_url</code>, <code>cf_url</code></td><td>Si no llevan esquema se normaliza a <code>https://</code>.</td></tr>
   <tr><td><code>portal_pass</code></td><td>Vacío = acceso libre. Vaciar es un cambio explícito.</td></tr>
   <tr><td><code>brand_name</code>, <code>brand_msg</code>, <code>brand_terms</code>, <code>brand_title</code>, <code>brand_icon</code>, <code>brand_accent</code></td><td>Marca blanca; <code>accent</code> debe ser <code>#RRGGBB</code>.</td></tr>
   <tr><td><code>brand_wa</code>, <code>brand_ig</code>, <code>brand_web</code></td><td>Botones del portal: WhatsApp (solo dígitos, 24), Instagram (sin @, 48), web (URL, se normaliza a <code>https://</code>, 120). Se guardan en <code>brand_v4</code>.</td></tr>
-  <tr><td><code>adblock</code> 0/1, <code>site</code>, <code>open_h</code>/<code>close_h</code> 0–23, <code>tz</code> −12…14</td><td>Funciones comerciales; se guardan en <code>features_v3</code> y se aplican en vivo.</td></tr>
+  <tr><td><code>adblock</code> 0/1, <code>social_mask</code> 0–255, <code>no_video</code> 0/1, <code>site</code>, <code>open_h</code>/<code>close_h</code> 0–23, <code>tz</code> −12…14</td><td>Funciones comerciales y filtros DNS; se guardan en <code>features_v4</code> y se aplican en vivo sin reiniciar.</td></tr>
   <tr><td><code>leads_on</code> 0/1</td><td>Activa el formulario de contactos en el portal.</td></tr>
   <tr><td><code>open_auto</code> 0/1</td><td>Conectar automáticamente a la red abierta más fuerte cuando no haya enlace (§6). Se guarda en <code>features_v4</code>.</td></tr>
   <tr><td><code>bw</code> 0–10000</td><td>Límite de banda por cliente en kbit/s (0 = sin límite). Se aplica en vivo al firewall (§24).</td></tr>
@@ -574,7 +576,7 @@ Los buffers de respuesta de los handlers son <code>static</code> (un solo hilo d
 <h3>Respuesta de <code>/api/status</code></h3>
 <pre><code>{ sta, napt, clients, ch, mode, sta_ip, ssid, ap_ssid, ap_pass, dns, sta_mac, captive, hidden, tx, sess_min,
   portal_url, cf_url, cf_int, max_c, ap_ch, logins, adblock, blocked, site, hour, oh, cl, tz, open,
-  ver, part, inet, inet_url, bw, iso, leads, oa, pxm, pxp, gw_mac, logo }</code></pre>
+  ver, part, inet, inet_url, bw, iso, leads, oa, pxm, pxp, gw_mac, logo, ev_seq, social, no_video }</code></pre>
 <p>Campos de estado: <code>ch</code> = canal del AP; <code>oh</code> = hora de apertura; <code>cl</code> = hora de cierre; <code>hour</code> = hora local (−1 si SNTP aún no sincronizó);
 <code>logins</code> = ingresos al portal desde el arranque; <code>blocked</code> = consultas bloqueadas por el filtro de anuncios;
 <code>bw</code> = límite de banda kbit/s; <code>iso</code> = aislamiento activo; <code>leads</code> = formulario de contactos activo;
@@ -585,7 +587,7 @@ Los buffers de respuesta de los handlers son <code>static</code> (un solo hilo d
 <h3>Backup / restore</h3>
 <p><code>/api/backup</code> serializa con <code>bk_add()</code> (urlencode manual con buffer de 320 bytes) en un buffer estático de <b>4096 bytes</b>:
 modo, captive, ap_ssid, max_c, hidden, ap_ch, tx, sess_min, dns, sta_mac, portal_url, cf_url, cf_int, marca (nombre, mensaje, título, icono,
-acento, términos, <b>wa, ig, web</b>), adblock, site, open_h, close_h, tz, <b>bw, isolate, leads_on, proxy_mode, proxy_sel</b>.
+acento, términos, <b>wa, ig, web</b>), adblock, <b>social_mask, no_video</b>, site, open_h, close_h, tz, <b>bw, isolate, leads_on, proxy_mode, proxy_sel</b>.
 <b>Nunca</b> incluye <code>ap_pass</code>, <code>portal_pass</code>, <code>admin_pass</code> ni <code>cf_token</code>.
 Si un campo no cabe se omite (nunca se corta a mitad de campo). <code>/api/restore</code> reutiliza <code>apply_config_body()</code>.
 El logo, los leads, los contadores y la lista de proxies <b>no</b> viajan en la copia (son datos del local, no configuración).</p>
@@ -613,7 +615,7 @@ el nivel simple en <code>nz_mode</code> y si el asistente ya se mostró en <code
 <table>
   <tr><th>Pestaña</th><th>Contenido principal</th></tr>
   <tr><td><b>Inicio</b> (<code>t0</code>)</td><td>Tarjeta grande de estado (Internet conectado / conectado sin Internet / sin conexión) con leyenda de colores del LED, accesos rápidos a Wi-Fi, Portal, Vitrina y Proxy, 6 KPIs (red, IP, NAPT, dispositivos/canal, ingresos/bloqueos, horario), línea de estado del proxy de salida (modo, índice activo, país y latencia), 6 contadores diarios (<code>/api/stats</code>), clientes conectados con expulsar, expulsar todos, sonda de Internet, reinicio.</td></tr>
-  <tr><td><b>Repetidor</b> (<code>t1</code>)</td><td>Escaneo de redes, SSID/clave, DNS con presets, MAC efectiva con origen + entrada normalizada + «MAC aleatoria»/«Clonar router»/«Restaurar fábrica», perfiles guardados con <b>Conectar/Desconectar</b> (según si está activo), editar y borrar, e interruptor persistente «Redes abiertas».</td></tr>
+  <tr><td><b>Repetidor</b> (<code>t1</code>)</td><td>Escaneo de redes, SSID/clave, DNS con presets, MAC efectiva con origen + entrada normalizada + «MAC aleatoria»/«Clonar router»/«Clonar dispositivo»/«Restaurar fábrica» (Clonar router copia la MAC del gateway de la red superior; Clonar dispositivo copia la MAC del equipo conectado al AP elegido en la lista; cualquier cambio de MAC se aplica al guardar y reinicia el equipo unos segundos), perfiles guardados con <b>Conectar/Desconectar</b> (según si está activo), editar y borrar, e interruptor persistente «Redes abiertas».</td></tr>
   <tr><td><b>Portal</b> (<code>t2</code>)</td><td>Todo lo del portal cautivo, la marca, adblock, canal AP, <b>red del AP con o sin clave</b> (al abrirla se guarda la clave y se restaura al cerrarla), vouchers en lote, lista de códigos, hoja imprimible 58/80 mm, cartel QR imprimible, borrar códigos, cobro con PagoMóvil (los campos se ocultan si está desactivado) y <b>accesos recientes al portal</b> (últimos 20 con IP, método, código y fecha; actualizar/borrar).</td></tr>
   <tr><td><b>Vitrina</b> (<code>t3</code>, <code>.tabadv</code>)</td><td>Logo del portal (subida redimensionada en canvas, vista previa, borrar), botones WhatsApp/Instagram/web, interruptor «Clientes interesados» (<code>leads_on</code>), lista de leads con enlace directo a WhatsApp, descarga CSV, borrar leads.</td></tr>
   <tr><td><b>Proxy</b> (<code>t4</code>, <code>.tabadv</code>)</td><td>Estado en vivo (guardados, vivos, modo, activo, servidor local, PAC), fuentes públicas (TheSpeedX, monosans, proxifly HTTP/SOCKS5), URL personalizada, descargar, probar lote de 24, autoprueba, vaciar, modo 0/1/2, lista paginada de 12 con Probar/Usar y filtro «solo verificados». <b>Apagado por defecto.</b></td></tr>
@@ -897,6 +899,7 @@ barata para detectar llaves o comillas desbalanceadas antes de una compilación 
 
 <h3>Pruebas de navegador (Playwright) y teléfono (ADB)</h3>
 <ul>
+  <li><b>Acceso ADB siempre disponible (USB o inalámbrico):</b> Antes de asumir que no hay dispositivo de prueba, verifica siempre <code>adb devices</code> (USB o TCP/IP inalámbrico <code>adb connect &lt;ip&gt;:5555</code>). Permite conectar el teléfono al AP (<code>adb shell cmd wifi connect-network ...</code>) y validar DNS, portal cautivo y filtros en hardware real.</li>
   <li>El auto-login <code>#k=</code> solo se ejecuta en una <b>carga completa</b>; cambiar solo el hash (<code>location.hash=…</code>) no recarga la página.</li>
   <li>Desde el teléfono en el AP se puede hablar HTTP en crudo con <code>toybox nc</code> por ADB:
   <code>adb shell "printf 'GET /api/portal_cfg HTTP/1.0\r\nHost: 192.168.4.1\r\n\r\n' | nc 192.168.4.1 80"</code>.</li>
@@ -934,7 +937,7 @@ barata para detectar llaves o comillas desbalanceadas antes de una compilación 
   <li>Mide siempre con el resumen de <code>pio run</code> (RAM estática / tamaño de app).</li>
   <li>Al añadir rutas, sube <code>max_uri_handlers</code> y verifica el log: <i>«no slots left for registering handler»</i>.</li>
 </ol>
-<div class="ok">Estado actual (v1.2.0): <b>RAM 41,2 %</b> (135 040 / 327 680 B) y <b>app 35,9 %</b> de la ranura de 3 MB (1 130 239 B). Heap al arrancar: 69 840 B.</div>
+<div class="ok">Estado actual (v1.2.2): <b>RAM 41,3 %</b> (135 296 / 327 680 B) y <b>app 36,1 %</b> de la ranura de 3 MB (1 135 011 B). Heap al arrancar (medido en placa): 90 740 B · bloque mayor 49 152 B.</div>
 </section>
 
 <!-- ============================================================ -->
@@ -948,7 +951,7 @@ barata para detectar llaves o comillas desbalanceadas antes de una compilación 
   <tr><td>El portal abría dos pestañas</td><td>Redirección + lanzamiento duplicado</td><td>Flujo único con <code>location.href</code> tras 600 ms.</td></tr>
   <tr><td>Comando remoto llega vacío</td><td><code>esp_http_client_perform()</code> descarta el cuerpo sin event handler</td><td>Sink de eventos en <code>cf_client.c</code>.</td></tr>
   <tr><td><code>/api/status</code> se cae</td><td>Buffers grandes en pila del handler</td><td>Buffers estáticos.</td></tr>
-  <tr><td>Log: «no slots left for registering handler»</td><td>Más rutas que <code>max_uri_handlers</code></td><td>Subir <code>max_uri_handlers</code> (hoy 64 con 50 rutas registradas).</td></tr>
+  <tr><td>Log: «no slots left for registering handler»</td><td>Más rutas que <code>max_uri_handlers</code></td><td>Subir <code>max_uri_handlers</code> (hoy 64 con 55 rutas registradas).</td></tr>
   <tr><td>El panel deja de funcionar tras editar el JS</td><td>Error de sintaxis (llave de cierre comida tras un <code>try</code>)</td><td>Validar con <code>node --check</code> tras extraer el script.</td></tr>
   <tr><td>Error de compilación «trigraph»</td><td><code>??-</code> / <code>??/</code> en el JS embebido</td><td>Evitar <code>??</code> seguido de signo; usar <code>== null ? :</code>.</td></tr>
   <tr><td><code>/api/brand</code> no devuelve los términos</td><td>El handler no incluía el campo en el JSON</td><td>Devuelve <code>terms</code> y ahora también <code>title/icon/accent/site/open/oh/ch</code>.</td></tr>
@@ -971,6 +974,8 @@ barata para detectar llaves o comillas desbalanceadas antes de una compilación 
   <tr><td>El LED RGB está verde pero un cliente no tiene Internet</td><td>El verde indica que el ESP32 tiene Internet por su red superior; no que el cliente esté autorizado</td><td>El cliente debe autorizar en el portal (<code>http://192.168.4.1/</code>) o canjear su voucher. Los no autorizados quedan bloqueados a propósito (§24).</td></tr>
   <tr><td>No aparece solo el aviso de «iniciar sesión en la red» en el teléfono/PC</td><td>El sistema operativo del cliente cachea la validación de esa red desde la última vez que funcionó</td><td>Olvidar la red o desactivar/activar el Wi‑Fi del cliente; abrir cualquier web http (redirige al portal) o entrar a <code>http://192.168.4.1/</code>. El equipo ya responde a las sondas de Android/iOS/Windows con 302 al portal (verificado con <code>/generate_204</code> y el DNS).</td></tr>
   <tr><td>Cliente autorizado pero sigue sin Internet</td><td>La red superior no tiene salida, hay un portal externo o el proxy está mal configurado</td><td>Mirar Inicio (sonda de Internet / portal externo), Probar en el panel, o apagar el proxy (modo 0) y probar de nuevo.</td></tr>
+  <tr><td>«Clonar router» no rellena la MAC</td><td>La red superior aún no tiene entrada ARP del gateway (sin conexión) o el puerto está recién arrancado</td><td>Conecta el repetidor a una red y espera unos segundos: el botón reintenta solo. La MAC copiada se aplica al pulsar Guardar y el equipo reinicia.</td></tr>
+  <tr><td>El router cambió de canal y los clientes del AP se desconectaron</td><td>Radio única: el AP debe moverse al canal del STA, y cambiar de canal corta a los clientes del AP</td><td>Nada que hacer: el STA se reconecta, el AP sigue al canal nuevo (log «Canal cambiado X -&gt; Y») y el NAPT se rehabilita al recuperar IP; los clientes vuelven solos.</td></tr>
   <tr><td>El portal no pide de nuevo la clave al reconectar</td><td>(corregido) la autorización se guardaba por IP para siempre</td><td>Al desconectarse un cliente se revoca su autorización (§6). Si se queda conectado, mantiene su sesión hasta que caduque.</td></tr>
 </table>
 </section>
@@ -1247,8 +1252,8 @@ Los proxies gratuitos son de terceros, pueden fallar o inspeccionar tráfico HTT
 
 
 
-<div class="note"><b>ESTADO-ACTUAL-21-12-2026</b> (marcador de prueba: se reemplazara por el estado real).</div><footer>
-  Manual del Desarrollador · Node-Zero Lite (techbridge-repeater) · Firmware 1.2.0 · Generado el 20/12/2026.
+<div class="note"><b>ESTADO-ACTUAL-21-12-2026</b>: firmware 1.2.2 (RAM 41,3 %, app 36,1 %, heap 90 740 B al arrancar, 55 rutas HTTP). Verificado en placa: arranque, ajuste de canal AP/STA (log «Canal cambiado 6 -&gt; 4»), «Clonar router» y «Clonar dispositivo» (selector de clientes del AP), restauración de la MAC y OTA con rollback.</div><footer>
+  Manual del Desarrollador · Node-Zero Lite (techbridge-repeater) · Firmware 1.2.2 · Generado el 20/12/2026.
   Mantener actualizado junto con <code>src/</code> y <code>docs/PLAN_PRODUCTO_COMERCIAL.md</code>.
   <br><b>IA/LLM:</b> si modificaste el proyecto y no actualizaste este manual, la tarea NO está terminada (checklist en §21).
 </footer>

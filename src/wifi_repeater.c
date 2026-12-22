@@ -1,5 +1,6 @@
 #include "wifi_repeater.h"
 #include "captive_dns.h"
+#include "events.h"
 #include "esp_wifi.h"
 #include "esp_event.h"
 #include "esp_netif.h"
@@ -135,7 +136,30 @@ void tb_wifi_set_session_min(uint16_t minutes) {
 // para que el gestor de eventos no vuelva a reconectar automáticamente.
 void tb_wifi_disconnect_sta(void) {
     s_status.connected_ssid[0] = '\0';
+    s_status.sta_connected = false;
+    s_status.napt_active = false;
+    s_status.sta_ip[0] = '\0';
     esp_wifi_disconnect();
+}
+
+// Failover por falta de Internet: rota al siguiente perfil guardado con auto_join != actual.
+bool tb_wifi_failover_next(void) {
+    if (!s_allow_sta || !s_cfg_ref) return false;
+    for (int step = 1; step <= TB_MAX_WIFI_PROFILES; step++) {
+        uint8_t cand = (uint8_t)((s_try_idx + step) % TB_MAX_WIFI_PROFILES);
+        const tb_wifi_profile_t *p = &s_cfg_ref->profiles[cand];
+        if (!p->used || !p->auto_join || !p->ssid[0]) continue;
+        if (s_status.connected_ssid[0] && strcmp(p->ssid, s_status.connected_ssid) == 0) continue;
+        s_try_idx = cand;
+        s_fail_count = 0;
+        char evd[64];
+        snprintf(evd, sizeof(evd), "Sin Internet -> probando %s", p->ssid);
+        tb_event_push(TB_EV_INET_DOWN, "Failover automático", evd);
+        ESP_LOGW(TAG, "Failover sin Internet a perfil [%u]: %s", cand, p->ssid);
+        tb_wifi_repeater_connect(p->ssid, p->pass);
+        return true;
+    }
+    return false;
 }
 
 static volatile bool s_open_auto = false;
@@ -215,6 +239,7 @@ bool tb_wifi_kick_mac(const char *mac_str) {
             tb_portal_unmark_ip_authed(ip);
             tb_wifi_stop_ip_session(ip);
         }
+        tb_event_push(TB_EV_CLIENT_KICK, "Cliente expulsado", mac_str);
         return true;
     }
     return false;
@@ -242,6 +267,32 @@ static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, voi
                     esp_wifi_connect();
                 }
                 break;
+            case WIFI_EVENT_STA_CONNECTED: {
+                wifi_event_sta_connected_t *ev = (wifi_event_sta_connected_t *)data;
+                if (ev->channel > 0) {
+                    if (s_status.channel != ev->channel) {
+                        ESP_LOGW(TAG, "STA conectado en canal %u (AP sigue al STA de %u -> %u)",
+                                 ev->channel, s_status.channel, ev->channel);
+                    }
+                    s_status.channel = ev->channel;
+                }
+                break;
+            }
+            case WIFI_EVENT_HOME_CHANNEL_CHANGE: {
+                wifi_event_home_channel_change_t *ev = (wifi_event_home_channel_change_t *)data;
+                ESP_LOGW(TAG, "Cambio dinámico de canal: %u -> %u (revalidando NAPT)",
+                         ev->old_chan, ev->new_chan);
+                if (ev->new_chan > 0) s_status.channel = ev->new_chan;
+                if (s_netif_ap && s_status.sta_connected) {
+                    if (esp_netif_napt_enable(s_netif_ap) == ESP_OK) {
+                        s_status.napt_active = true;
+                    }
+                }
+                char dmsg[48];
+                snprintf(dmsg, sizeof(dmsg), "Canal %u -> %u (NAPT activo)", ev->old_chan, ev->new_chan);
+                tb_event_push(TB_EV_CHANNEL_CHG, "Cambio de canal Wi-Fi", dmsg);
+                break;
+            }
             case WIFI_EVENT_STA_DISCONNECTED:
                 s_status.sta_connected = false;
                 s_status.napt_active = false;
@@ -257,6 +308,7 @@ static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, voi
                             if (p->used && p->auto_join && p->ssid[0]) {
                                 s_try_idx = cand;
                                 wifi_config_t next_cfg = {0};
+                                next_cfg.sta.channel = 0; // escanear todos los canales (si el router cambió)
                                 strncpy((char *)next_cfg.sta.ssid, p->ssid, sizeof(next_cfg.sta.ssid) - 1);
                                 strncpy((char *)next_cfg.sta.password, p->pass, sizeof(next_cfg.sta.password) - 1);
                                 snprintf(s_status.connected_ssid, sizeof(s_status.connected_ssid), "%s", p->ssid);
@@ -273,6 +325,11 @@ static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, voi
                 wifi_event_ap_staconnected_t *ev = (wifi_event_ap_staconnected_t *)data;
                 s_status.ap_clients++;
                 sess_add(ev->mac);
+                char dmsg[64];
+                snprintf(dmsg, sizeof(dmsg), "MAC %02X:%02X:%02X:%02X:%02X:%02X · Total: %u",
+                         ev->mac[0], ev->mac[1], ev->mac[2], ev->mac[3], ev->mac[4], ev->mac[5],
+                         (unsigned)s_status.ap_clients);
+                tb_event_push(TB_EV_CLIENT_JOIN, "Nuevo dispositivo conectado", dmsg);
                 break;
             }
             case WIFI_EVENT_AP_STADISCONNECTED: {
@@ -309,6 +366,12 @@ static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, voi
         uint8_t primary = 0;
         wifi_second_chan_t second = WIFI_SECOND_CHAN_NONE;
         if (esp_wifi_get_channel(&primary, &second) == ESP_OK) {
+            if (primary != s_status.channel) {
+                // Radio única: si el router cambia de canal, el STA se mueve con él
+                // y el SoftAP se ajusta solo al canal del STA (ESP-IDF).
+                ESP_LOGW(TAG, "Canal cambiado %u -> %u: el AP sigue al STA (radio única)",
+                         s_status.channel, primary);
+            }
             s_status.channel = primary;
         }
         ESP_LOGW(TAG, "STA IP: %s | Canal: %u | NAPT: %d", s_status.sta_ip, s_status.channel, s_status.napt_active);
@@ -353,7 +416,9 @@ esp_err_t tb_wifi_repeater_start(const tb_config_t *cfg) {
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &ap_cfg));
     ESP_ERROR_CHECK(esp_wifi_set_bandwidth(WIFI_IF_AP, WIFI_BW20));
 
-    // Clonar MAC en interfaz STA si se configuró (antes de esp_wifi_start)
+    // Clonar MAC en interfaz STA si se configuró (antes de esp_wifi_start).
+    // El AP conserva siempre su MAC propia: aunque la clonada sea mala, el panel
+    // sigue accesible en 192.168.4.1 y se puede restaurar la de fábrica.
     if (s_allow_sta && cfg->sta_mac[0] != '\0') {
         unsigned int m[6];
         if (sscanf(cfg->sta_mac, "%x:%x:%x:%x:%x:%x",
@@ -363,9 +428,21 @@ esp_err_t tb_wifi_repeater_start(const tb_config_t *cfg) {
                 (uint8_t)m[1], (uint8_t)m[2],
                 (uint8_t)m[3], (uint8_t)m[4], (uint8_t)m[5]
             };
-            if (esp_wifi_set_mac(WIFI_IF_STA, mac) == ESP_OK) {
-                ESP_LOGW(TAG, "MAC STA clonada: %02X:%02X:%02X:%02X:%02X:%02X",
-                         mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+            uint8_t ap_mac[6] = {0};
+            esp_wifi_get_mac(WIFI_IF_AP, ap_mac);
+            if ((mac[0] | mac[1] | mac[2] | mac[3] | mac[4] | mac[5]) == 0) {
+                ESP_LOGE(TAG, "MAC clonada inválida (todo cero): se usa la de fábrica");
+            } else if (memcmp(mac, ap_mac, 6) == 0) {
+                // ESP-IDF exige que STA y AP tengan MAC distintas.
+                ESP_LOGE(TAG, "MAC clonada igual a la del AP: se usa la de fábrica");
+            } else {
+                esp_err_t merr = esp_wifi_set_mac(WIFI_IF_STA, mac);
+                if (merr == ESP_OK) {
+                    ESP_LOGW(TAG, "MAC STA clonada: %02X:%02X:%02X:%02X:%02X:%02X",
+                             mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+                } else {
+                    ESP_LOGE(TAG, "No se pudo clonar la MAC STA: %s", esp_err_to_name(merr));
+                }
             }
         }
     }
@@ -414,6 +491,13 @@ esp_err_t tb_wifi_repeater_connect(const char *ssid, const char *pass) {
 }
 
 void tb_wifi_repeater_get_status(tb_net_status_t *out) {
+    if (s_status.sta_connected) {
+        uint8_t primary = 0;
+        wifi_second_chan_t second = WIFI_SECOND_CHAN_NONE;
+        if (esp_wifi_get_channel(&primary, &second) == ESP_OK && primary > 0) {
+            s_status.channel = primary;
+        }
+    }
     if (out) *out = s_status;
 }
 
@@ -522,13 +606,20 @@ int tb_wifi_clients_json(char *out, size_t out_len) {
     }
     size_t pos = 0;
     out[pos++] = '[';
-    for (int i = 0; i < list.num && pos + 48 < out_len; i++) {
+    for (int i = 0; i < list.num && pos + 80 < out_len; i++) {
         const uint8_t *m = list.sta[i].mac;
+        uint32_t ip = get_ip_by_mac(m);
+        char ip_s[16] = "";
+        if (ip) {
+            esp_ip4_addr_t a = { .addr = ip };
+            snprintf(ip_s, sizeof(ip_s), IPSTR, IP2STR(&a));
+        }
         int n = snprintf(out + pos, out_len - pos,
-            "%s{\"m\":\"%02X:%02X:%02X:%02X:%02X:%02X\",\"r\":%d}",
+            "%s{\"m\":\"%02X:%02X:%02X:%02X:%02X:%02X\",\"r\":%d,\"ip\":\"%s\"}",
             (i > 0) ? "," : "",
             m[0], m[1], m[2], m[3], m[4], m[5],
-            (int)list.sta[i].rssi
+            (int)list.sta[i].rssi,
+            ip_s
         );
         if (n <= 0 || pos + (size_t)n >= out_len - 2) break;
         pos += (size_t)n;
